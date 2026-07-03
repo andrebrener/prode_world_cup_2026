@@ -61,7 +61,13 @@ export function playText(opts: {
   backfire?: boolean;
   /** Auto-maldición: NO sacó la carta del día anterior y el barrido se la aplicó solo. */
   auto?: boolean;
+  /** Sacada tarde (post primer partido): la perdió, solo comió el descuento. */
+  late?: boolean;
 }): string {
+  // Sacada tarde: la perdió por cagón, no aplicó ningún efecto (solo el descuento).
+  if (opts.late) {
+    return `${opts.emoji} ${opts.ownerName} sacó ${opts.name} tarde y la perdió por cagón 😴 (no valió)`;
+  }
   // Autotiro: el ataque le pega al propio dueño (la "víctima" es él mismo).
   if (opts.backfire) {
     const action = ACTION[opts.cardType]?.("sí mismo", opts.detail) ?? "le rebotó";

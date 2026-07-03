@@ -36,6 +36,7 @@ import {
   outcomeLabel,
   pickDecoyMechanic,
   DEFAULT_FUN_CONFIG,
+  HELD_PLAY_WINDOW_MS,
   type CardCosmetic,
   type CardDef,
   type CardType,
@@ -47,7 +48,10 @@ import {
   bindDay,
   caldeadorScore,
   caldeadorKoPred,
+  claimedLate,
+  firstKickoffOfDay,
   funToday,
+  heldExpired,
   matchDay,
   type MatchPointsMap,
   type PlayedCardEffect,
@@ -175,6 +179,7 @@ export type PoolAdminData = {
     posCaparazonOdds: number;
     posGolpeOdds: number;
     posRemontadaOdds: number;
+    lateClaimPenalty: number;
   };
   members: { id: string; name: string; role: PoolRole }[];
 };
@@ -217,6 +222,7 @@ export async function getPoolAdmin(poolId: string): Promise<PoolAdminData> {
       posCaparazonOdds: cfg?.posCaparazonOdds ?? DEFAULT_FUN_CONFIG.positional.caparazonOdds,
       posGolpeOdds: cfg?.posGolpeOdds ?? DEFAULT_FUN_CONFIG.positional.golpeOdds,
       posRemontadaOdds: cfg?.posRemontadaOdds ?? DEFAULT_FUN_CONFIG.positional.remontadaOdds,
+      lateClaimPenalty: cfg?.lateClaimPenalty ?? DEFAULT_FUN_CONFIG.lateClaimPenalty,
     },
     members,
   };
@@ -577,10 +583,22 @@ async function computePoolScores(pool: Pool) {
   }
 
   const defsById = pool.mode === "fun" ? await loadDefsById(poolId) : (new Map() as DefsById);
-  const flatAmounts = pool.mode === "fun" ? await loadFlatAmounts(poolId) : {};
+  const flat =
+    pool.mode === "fun"
+      ? await loadFlatAmounts(poolId)
+      : { amounts: {}, lateClaimPenalty: DEFAULT_FUN_CONFIG.lateClaimPenalty };
   const fun =
     pool.mode === "fun"
-      ? resolveFun(funCardRows, ptsByMember, bracket, people, defsById, flatAmounts, streakBreaksByMember)
+      ? resolveFun(
+          funCardRows,
+          ptsByMember,
+          bracket,
+          people,
+          defsById,
+          flat.amounts,
+          flat.lateClaimPenalty,
+          streakBreaksByMember,
+        )
       : null;
 
   return {
@@ -632,6 +650,7 @@ function computeAnnulledMatches(
     const spec = CARD_CATALOG[c.cardType as CardType]?.spec;
     if (spec?.outcome !== "zero_day" && spec?.outcome !== "steal_day_points") continue;
     const effect = toEffect(c, defsById);
+    if (effect.late) continue; // sacada tarde: no vale, no anula nada
     const affected = affectedIdOf(effect);
     if (!affected) continue;
     // Si el admin acotó la carta al primer partido, solo ese suma a la anulación.
@@ -960,14 +979,23 @@ async function loadDefsById(poolId: string): Promise<DefsById> {
  * Puntos (selfAmount) configurables del prode para las posicionales planas: pisan el
  * valor del catálogo al puntuar (Remontada suma, Golpe resta). Sin fila → defaults.
  */
-async function loadFlatAmounts(poolId: string): Promise<Partial<Record<CardType, number>>> {
+async function loadFlatAmounts(
+  poolId: string,
+): Promise<{ amounts: Partial<Record<CardType, number>>; lateClaimPenalty: number }> {
   const [row] = await db
-    .select({ remontada: poolFunConfig.posRemontadaPoints, golpe: poolFunConfig.posGolpePoints })
+    .select({
+      remontada: poolFunConfig.posRemontadaPoints,
+      golpe: poolFunConfig.posGolpePoints,
+      late: poolFunConfig.lateClaimPenalty,
+    })
     .from(poolFunConfig)
     .where(eq(poolFunConfig.poolId, poolId));
   return {
-    remontada: row?.remontada ?? DEFAULT_FUN_CONFIG.positional.remontadaPoints,
-    golpe: row?.golpe ?? DEFAULT_FUN_CONFIG.positional.golpePoints,
+    amounts: {
+      remontada: row?.remontada ?? DEFAULT_FUN_CONFIG.positional.remontadaPoints,
+      golpe: row?.golpe ?? DEFAULT_FUN_CONFIG.positional.golpePoints,
+    },
+    lateClaimPenalty: row?.late ?? DEFAULT_FUN_CONFIG.lateClaimPenalty,
   };
 }
 
@@ -1055,6 +1083,9 @@ function toEffect(c: FunCardRow, defsById: DefsById): PlayedCardEffect {
   // Alcance de día del admin (cardDefs.dayScope): solo "first_of_day" cambia algo
   // (acota el barrido del día al primer partido); el resto es el default de todos.
   const dayScope = c.cardDefId ? defsById.get(c.cardDefId)?.dayScope : null;
+  // Reclamo tardío: la sacó después de que arrancó el primer partido de su día (por
+  // cagón) → −puntos al dueño. Se deriva del drawnAt; el monto lo pone applyCardEffects.
+  const late = claimedLate(c.drawDate, c.drawnAt);
   return {
     id: c.id,
     cardType: c.cardType as CardType,
@@ -1066,6 +1097,7 @@ function toEffect(c: FunCardRow, defsById: DefsById): PlayedCardEffect {
     playedAt: c.playedAt!,
     ...(dayScope === "first_of_day" ? { dayScope } : {}),
     ...(flatPenalty != null ? { flatPenalty } : {}),
+    ...(late ? { late: true } : {}),
   };
 }
 
@@ -1082,6 +1114,8 @@ function resolveFun(
   defsById: DefsById,
   // Puntos configurables de las posicionales planas (Remontada/Golpe): pisan el spec.
   flatAmounts: Partial<Record<CardType, number>>,
+  // Puntos que cuesta reclamar la carta tarde (configurable por prode).
+  lateClaimPenalty: number,
   // Cortes de racha estructurales (no de cartas): llaves que solo sumaron por el
   // +2 de penales. Se mergean con los overrides de cartas (las cartas ganan).
   streakBreaks: Record<string, Record<string, StreakOverride>> = {},
@@ -1111,6 +1145,7 @@ function resolveFun(
     matchOrder: resolvedIds,
     kickoffById,
     flatAmounts,
+    lateClaimPenalty,
   });
 
   // Partidos ya jugados (con resultado): un efecto atado a otro partido sigue pendiente.
@@ -1232,6 +1267,8 @@ export type HeldCard = {
   drawDate: string;
   /** Blanco fijo del admin (si la carta solo se le puede tirar a una persona). */
   restrictedTargetId: string | null;
+  /** Momento en que se vence la ventana para jugarla (drawnAt + 10 min). */
+  expiresAt: Date;
 };
 
 export type FunFeedItem = {
@@ -1253,6 +1290,8 @@ export type FunFeedItem = {
   backfire: boolean;
   /** true si NO sacó la carta del día anterior y el barrido se la aplicó solo. */
   auto: boolean;
+  /** true si la sacó tarde (post primer partido): la perdió, solo comió el descuento. */
+  late: boolean;
   /** true si fue una maldición que le tocó al reclamar. */
   curse: boolean;
   /** Detalle social (el apodo puesto, el mensaje fijado). */
@@ -1272,9 +1311,26 @@ export type FunState = {
   canClaim: boolean;
   /** Carta sin resolver (pidió víctima/apodo/foto al salir): bloquea el sorteo. */
   pending: HeldCard | null;
+  /**
+   * Ya arrancó el primer partido de hoy y todavía no reclamaste: la podés sacar igual,
+   * pero te cuesta `lateClaimPenalty` puntos (llegaste tarde). false si ya reclamaste
+   * o si no hay partidos hoy.
+   */
+  lateClaim: boolean;
+  /** Cuántos puntos cuesta reclamar tarde en este prode (para el cartel). */
+  lateClaimPenalty: number;
+  /**
+   * Sacaste una carta que pedía elección y se te venció la ventana de 10 min sin
+   * jugarla: la perdiste. Guarda el nombre/emoji para el cartel (null si no aplica).
+   */
+  lostHeld: { name: string; emoji: string } | null;
   /** Carta que el visitante ya sacó hoy (para poder compartirla tras recargar). */
   myCardToday:
-    | (Pick<CardDef, "name" | "emoji" | "rarity" | "description"> & { curse: boolean })
+    | (Pick<CardDef, "name" | "emoji" | "rarity" | "description"> & {
+        curse: boolean;
+        /** La sacó tarde: la perdió (solo comió el descuento). */
+        lost: boolean;
+      })
     | null;
   /** Historial completo de jugadas, más nuevas primero (la UI agrupa por día). */
   feed: FunFeedItem[];
@@ -1286,43 +1342,66 @@ const FEED_LIMIT = 1500;
 
 /** Estado del modo Diversión para el visitante: mano, sorteo del día y actividad. */
 export async function getFunState(pool: Pool, viewerId: string): Promise<FunState> {
-  const [cards, memberIds, defsById, deckByMechanic] = await Promise.all([
+  const [cards, memberIds, defsById, deckByMechanic, flat] = await Promise.all([
     db.select().from(funCards).where(eq(funCards.poolId, pool.id)),
     getPoolMemberIds(pool.id),
     loadDefsById(pool.id),
     loadDeckByMechanic(pool.id),
+    loadFlatAmounts(pool.id),
   ]);
   const people = memberIds.length
     ? await db.select().from(participants).where(inArray(participants.id, memberIds))
     : [];
   const nameById = Object.fromEntries(people.map((p) => [p.id, p.name]));
 
-  const today = funToday();
+  const now = new Date();
+  const today = funToday(now);
   const mine = cards.filter((c) => c.participantId === viewerId);
-  // Carta pendiente de resolver: la "held" del DÍA (un ataque/social que pediste
-  // y no elegiste víctima/apodo todavía). Solo vive la jornada en que la sacaste:
-  // una held de un día anterior está vencida — ya pasó su día, no la podés jugar
-  // hoy (la ataría a la jornada de hoy, no a la suya) ni te bloquea el sorteo.
+
+  // La "held" del DÍA (a lo sumo una: índice único por prode/día). Es un ataque/social
+  // que pediste y no resolviste. Solo vive la jornada en que la sacaste (una held de
+  // otro día está vencida) y ADEMÁS tenés 10 min desde que la sacaste para jugarla:
+  //  - dentro de la ventana → `pending` (reabre el modal, bloquea el sorteo).
+  //  - pasados los 10 min → la perdiste (`lostHeld`, cartel): el barrido nocturno la
+  //    termina de resolver (autotiro si era ataque).
+  const heldToday = mine.find(
+    (c) => c.status === "held" && c.drawDate === today && CARD_CATALOG[c.cardType as CardType],
+  );
+  const heldDef = heldToday
+    ? (viewOf(heldToday, defsById) ?? CARD_CATALOG[heldToday.cardType as CardType])
+    : null;
+  const heldGone = heldToday ? heldExpired(heldToday.drawnAt, now) : false;
+
   const pending: HeldCard | null =
-    mine
-      .filter((c) => c.status === "held" && c.drawDate === today && CARD_CATALOG[c.cardType as CardType])
-      .sort((a, b) => a.drawnAt.getTime() - b.drawnAt.getTime())
-      .map((c) => ({
-        id: c.id,
-        def: viewOf(c, defsById) ?? CARD_CATALOG[c.cardType as CardType],
-        drawDate: c.drawDate,
-        restrictedTargetId: c.cardDefId
-          ? (defsById.get(c.cardDefId)?.restrictedTargetId ?? null)
-          : null,
-      }))[0] ?? null;
+    heldToday && heldDef && !heldGone
+      ? {
+          id: heldToday.id,
+          def: heldDef,
+          drawDate: heldToday.drawDate,
+          restrictedTargetId: heldToday.cardDefId
+            ? (defsById.get(heldToday.cardDefId)?.restrictedTargetId ?? null)
+            : null,
+          expiresAt: new Date(heldToday.drawnAt.getTime() + HELD_PLAY_WINDOW_MS),
+        }
+      : null;
+
+  const lostHeld =
+    heldToday && heldDef && heldGone ? { name: heldDef.name, emoji: heldDef.emoji } : null;
 
   const claimedToday = mine.some((c) => c.drawDate === today);
+
+  // Reclamo tardío: el primer partido de hoy ya arrancó y todavía no sacaste carta.
+  // La podés sacar igual, pero te va a costar `lateClaimPenalty` puntos (por cagón).
+  const firstKick = firstKickoffOfDay(today);
+  const lateClaim = !claimedToday && firstKick != null && now.getTime() >= firstKick;
 
   // Carta de hoy del visitante (para compartirla aunque ya haya recargado).
   const myTodayCard = mine.find((c) => c.drawDate === today);
   const myTodayDef = myTodayCard
     ? (viewOf(myTodayCard, defsById) ?? CARD_CATALOG[myTodayCard.cardType as CardType])
     : null;
+  // La sacó tarde → la perdió (para mostrar el cartel también tras recargar).
+  const myTodayLate = myTodayCard ? claimedLate(myTodayCard.drawDate, myTodayCard.drawnAt) : false;
   const myCardToday = myTodayDef
     ? {
         name: myTodayDef.name,
@@ -1330,6 +1409,7 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
         rarity: myTodayDef.rarity,
         description: myTodayDef.description,
         curse: myTodayDef.kind === "curse",
+        lost: myTodayLate,
       }
     : null;
 
@@ -1379,6 +1459,7 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
           reflected: false,
           backfire: false,
           auto: false,
+          late: false,
           curse: false, // el pool de señuelos es todo positivo: nunca maldición
           detail: null,
           ...(c.participantId === viewerId && real
@@ -1401,6 +1482,8 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
       const playedDay = funToday(c.playedAt!);
       const backfire = c.reflected && c.targetParticipantId === c.participantId;
       const auto = playedDay !== c.drawDate && !backfire;
+      // Sacada tarde: la perdió (no valió), solo comió el descuento.
+      const late = claimedLate(c.drawDate, c.drawnAt);
       return {
         id: c.id,
         at: c.playedAt!,
@@ -1416,6 +1499,7 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
         backfire,
         // Auto-maldición: cayó por un día ya cerrado que no reclamó (le cayó sola).
         auto,
+        late,
         curse: def?.kind === "curse",
         detail,
       };
@@ -1426,6 +1510,9 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
     claimedToday,
     canClaim: !claimedToday && !pending,
     pending,
+    lateClaim,
+    lateClaimPenalty: flat.lateClaimPenalty,
+    lostHeld,
     myCardToday,
     feed,
   };

@@ -4,7 +4,7 @@
 // No hay mano: la carta se juega al salir. Si pide víctima/apodo/foto, el modal
 // se abre al toque y no se puede esquivar — hasta no resolverla no hay otro sorteo.
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import confetti from "canvas-confetti";
 import { claimDailyCardAction, playCardAction } from "@/lib/actions";
@@ -12,6 +12,8 @@ import {
   RARITY_LABEL,
   MAX_APODO_CHARS,
   MAX_MENSAJE_CHARS,
+  HELD_PLAY_WINDOW_MIN,
+  HELD_PLAY_WINDOW_MS,
   type CardDef,
   type CardRarity,
   type FunMatchOption,
@@ -103,6 +105,7 @@ function feedText(f: FunFeedItem): string {
     detail: f.detail,
     backfire: f.backfire,
     auto: f.auto,
+    late: f.late,
   });
 }
 
@@ -134,6 +137,12 @@ const fmtDay = (iso: string, today: string): string => {
 // espacio invisible (U+202F) y rompe la hidratación.
 const fmtTime = (d: Date): string =>
   d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+// Cuenta regresiva m:ss para la ventana de jugar la carta.
+const fmtCountdown = (ms: number): string => {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
 // Qué hace cada defensa/buff del día mientras está activa (para la colección).
 const DAY_CARD_NOTE: Record<string, string> = {
@@ -173,6 +182,8 @@ export default function FunZone({
     id: string;
     def: CardDef;
     restrictedTargetId: string | null;
+    /** Momento (ms epoch) en que se vence la ventana de 10 min para jugarla. */
+    expiresAt: number;
   } | null>(null);
   // Carta ya resuelta en esta sesión (evita reabrir el modal hasta que llegue el refresh).
   const [resolvedId, setResolvedId] = useState<string | null>(null);
@@ -198,8 +209,39 @@ export default function FunZone({
           id: state.pending.id,
           def: state.pending.def,
           restrictedTargetId: state.pending.restrictedTargetId,
+          expiresAt: state.pending.expiresAt.getTime(),
         }
       : null);
+
+  // Contador de la ventana de 10 min. Corre siempre que haya una carta con deadline
+  // (el modal abierto O la pendiente del panel), así el reloj se ve en los dos lados.
+  // Si llega a 0, la carta se pierde en el acto (el server igual la rechaza pasada la
+  // hora): cerramos, avisamos y refrescamos.
+  const deadline = playing?.expiresAt ?? state.pending?.expiresAt.getTime() ?? null;
+  const deadlineId = playing?.id ?? state.pending?.id ?? null;
+  const deadlineName = playing?.def.name ?? state.pending?.def.name ?? "";
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadline == null) return;
+    const t = setInterval(() => {
+      const now = Date.now();
+      if (now >= deadline) {
+        clearInterval(t);
+        if (deadlineId) setResolvedId(deadlineId);
+        setLocalPlaying(null);
+        setError(null);
+        setLastPlay({
+          text: `⏳ Se te pasaron los ${HELD_PLAY_WINDOW_MIN} minutos: perdiste ${deadlineName} por lento 🐌`,
+          bad: true,
+        });
+        router.refresh();
+        return;
+      }
+      setNowMs(now);
+    }, 500);
+    return () => clearInterval(t);
+  }, [deadline, deadlineId, deadlineName, router]);
+  const remainingMs = deadline != null ? Math.max(0, deadline - nowMs) : 0;
 
   // Blanco fijo (config del admin): la carta solo se le puede tirar a esta persona.
   // `lockedValid` = el blanco está entre tus rivales (no sos vos ni se fue del prode).
@@ -247,6 +289,16 @@ export default function FunZone({
         return;
       }
       const def = res.card;
+      // Sacada tarde: la perdiste (no vale) y comés el descuento. Sin reveal ni modal:
+      // solo el cartel. El feed/tabla ya reflejan la pérdida al refrescar.
+      if (res.lost) {
+        setLastPlay({
+          text: `😴 La sacaste tarde: perdiste ${def.emoji} ${def.name} y encima -${state.lateClaimPenalty} puntos por cagón.`,
+          bad: true,
+        });
+        router.refresh();
+        return;
+      }
       showReveal(def, !!res.curse, () => {
         // Jugada obligada: si pide elección, el modal se abre solo tras el reveal.
         if (res.needsTarget && res.cardId) {
@@ -259,6 +311,9 @@ export default function FunZone({
             id: res.cardId,
             def,
             restrictedTargetId: res.restrictedTargetId ?? null,
+            // El server congela drawnAt al insertar; el cliente arranca el contador
+            // desde ahora (aprox). La ventana real la valida el server igual.
+            expiresAt: Date.now() + HELD_PLAY_WINDOW_MS,
           });
         }
       });
@@ -427,12 +482,20 @@ export default function FunZone({
                 {state.pending.def.emoji} Te salió{" "}
                 <strong>{state.pending.def.name}</strong> y falta elegir a quién.
               </p>
+              <p
+                className={`text-sm font-black tabular-nums ${
+                  remainingMs <= 60_000 ? "fun-shake text-danger" : "text-gold"
+                }`}
+              >
+                ⏳ {fmtCountdown(remainingMs)} para jugarla o la perdés
+              </p>
               <button
                 onClick={() =>
                   setLocalPlaying({
                     id: state.pending!.id,
                     def: state.pending!.def,
                     restrictedTargetId: state.pending!.restrictedTargetId,
+                    expiresAt: state.pending!.expiresAt.getTime(),
                   })
                 }
                 className="fun-gradient fun-wiggle mx-auto rounded-xl px-5 py-2.5 text-sm font-black text-white transition hover:brightness-110 sm:mx-0"
@@ -440,20 +503,45 @@ export default function FunZone({
                 ⚡ Resolver ahora
               </button>
             </>
+          ) : state.lostHeld ? (
+            <p className="fun-pop fun-shake text-sm font-bold text-danger">
+              🐌 {state.lostHeld.emoji} Se te venció <strong>{state.lostHeld.name}</strong>: tardaste
+              más de {HELD_PLAY_WINDOW_MIN} minutos en jugarla y la perdiste por lento. La próxima,
+              más vivo.
+            </p>
           ) : state.canClaim ? (
             <>
-              <p className="text-sm text-muted">
-                Hay una carta esperándote y se juega al salir: puede ser gloria o
-                maldición ☠️. Si no la reclamás hoy, a medianoche se pierde. ¿Te la jugás?
-              </p>
+              {state.lateClaim ? (
+                <p className="text-sm font-semibold text-danger">
+                  ⏰ Ya arrancó el primer partido del día: llegaste tarde. Si la sacás igual{" "}
+                  <strong>la perdés (no vale)</strong> y encima te comés{" "}
+                  <strong>-{state.lateClaimPenalty} puntos</strong> por cagón. Mejor esperá la de
+                  mañana…
+                </p>
+              ) : (
+                <p className="text-sm text-muted">
+                  Hay una carta esperándote y se juega al salir: puede ser gloria o maldición ☠️.
+                  Sacala antes de que arranque el primer partido del día o la perdés. ¿Te la jugás?
+                </p>
+              )}
               <button
                 onClick={claim}
                 disabled={pending}
                 className="fun-gradient fun-wiggle mx-auto rounded-xl px-5 py-2.5 text-sm font-black text-white transition hover:brightness-110 disabled:opacity-60 sm:mx-0"
               >
-                {pending ? "Abriendo…" : "✨ Reclamar carta"}
+                {pending
+                  ? "Abriendo…"
+                  : state.lateClaim
+                    ? `😴 Perderla igual (-${state.lateClaimPenalty})`
+                    : "✨ Reclamar carta"}
               </button>
             </>
+          ) : state.myCardToday?.lost ? (
+            <p className="fun-pop fun-shake text-sm font-bold text-danger">
+              😴 Hoy la sacaste tarde: perdiste {state.myCardToday.emoji}{" "}
+              <strong>{state.myCardToday.name}</strong> (no valió) y te comiste{" "}
+              -{state.lateClaimPenalty} puntos. Mañana, más vivo.
+            </p>
           ) : (
             <>
               <p className="text-sm text-muted">
@@ -567,6 +655,13 @@ export default function FunZone({
               {playing.def.emoji} {playing.def.name}
             </h3>
             <p className="mt-1 text-xs text-muted">{playing.def.description}</p>
+            <p
+              className={`mt-2 text-sm font-black tabular-nums ${
+                remainingMs <= 60_000 ? "fun-shake text-danger" : "text-gold"
+              }`}
+            >
+              ⏳ {fmtCountdown(remainingMs)} para jugarla o la perdés
+            </p>
 
             {/* Selector de víctima */}
             {playing.def.target === "other" && (

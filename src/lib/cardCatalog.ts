@@ -900,7 +900,16 @@ export type FunConfig = {
   karmaTabla: boolean;
   // Puestos y probabilidad de las cartas posicionales (Caparazón/Golpe/Remontada).
   positional: PositionalConfig;
+  // Puntos que cuesta reclamar la carta tarde (después del primer partido del día).
+  lateClaimPenalty: number;
 };
+
+/**
+ * Puntos que cuesta reclamar la carta tarde (default del catálogo): si la sacás
+ * DESPUÉS de que arrancó el primer partido del día, te la llevás igual pero con este
+ * descuento (por cagón). Cada prode puede pisarlo desde el admin.
+ */
+export const LATE_CLAIM_PENALTY = 5;
 
 // Defaults de los posicionales, derivados del catálogo para no desincronizarse.
 const POS = (t: CardType) => CARD_CATALOG[t].positional!;
@@ -923,6 +932,7 @@ export const DEFAULT_FUN_CONFIG: FunConfig = {
     golpeOdds: POS("golpe").oddsDenom, // 1 en 6
     remontadaOdds: POS("remontada").oddsDenom, // 1 en 5
   },
+  lateClaimPenalty: LATE_CLAIM_PENALTY, // −5 por sacar tarde
 };
 
 /** Máximo de cartas en mano por prode: con la mano llena no se puede reclamar la del día. */
@@ -932,6 +942,14 @@ export const MAX_HELD_CARDS = 3;
 export const MAX_APODO_CHARS = 24;
 export const MAX_MENSAJE_CHARS = 60;
 export const MAX_FOTO_CHARS = 280_000; // data URL ya comprimida en el cliente
+
+/**
+ * Ventana para usar una carta que salió pidiendo elección (ataque/social): una vez
+ * que la sacás tenés estos minutos para jugarla; si no, la perdés. (Client-safe:
+ * la comparte la UI para el contador y el motor para vencerla.)
+ */
+export const HELD_PLAY_WINDOW_MIN = 10;
+export const HELD_PLAY_WINDOW_MS = HELD_PLAY_WINDOW_MIN * 60 * 1000;
 
 // ---------- Rachas ----------
 

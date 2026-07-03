@@ -4,6 +4,9 @@ import {
   cardOdds,
   funToday,
   fullSchedule,
+  firstKickoffOfDay,
+  claimedLate,
+  heldExpired,
   nextMatchAfter,
   matchDay,
   dayMatchesAfter,
@@ -92,6 +95,43 @@ describe("funToday / matchDay", () => {
     expect(dayMatchesAfter(DAY_1, BEFORE_M1, SCHEDULE).map((m) => m.id)).toEqual(["M1", "M2"]);
     expect(dayMatchesAfter(DAY_1, mid, SCHEDULE).map((m) => m.id)).toEqual(["M2"]);
     expect(dayMatchesAfter("2026-06-23", BEFORE_M1, SCHEDULE)).toEqual([]);
+  });
+});
+
+describe("firstKickoffOfDay / claimedLate (reclamo tardío)", () => {
+  it("firstKickoffOfDay devuelve el kickoff más temprano del día (o null si no hay)", () => {
+    expect(firstKickoffOfDay(DAY_1, SCHEDULE)).toBe(new Date("2026-06-20T12:00:00-06:00").getTime());
+    expect(firstKickoffOfDay("2026-06-21", SCHEDULE)).toBe(
+      new Date("2026-06-21T12:00:00-06:00").getTime(),
+    );
+    expect(firstKickoffOfDay("2026-06-23", SCHEDULE)).toBeNull(); // día sin partidos
+  });
+
+  it("claimedLate: false antes del primer partido, true después", () => {
+    // 08:00 MX del 20, antes de M1 (12:00) → a tiempo.
+    expect(claimedLate(DAY_1, new Date("2026-06-20T08:00:00-06:00"), SCHEDULE)).toBe(false);
+    // Justo al kickoff de M1 → ya es tarde.
+    expect(claimedLate(DAY_1, new Date("2026-06-20T12:00:00-06:00"), SCHEDULE)).toBe(true);
+    // 18:00, bien pasado → tarde.
+    expect(claimedLate(DAY_1, new Date("2026-06-20T18:30:00-06:00"), SCHEDULE)).toBe(true);
+  });
+
+  it("claimedLate: un drawnAt de OTRO día MX (barrido nocturno) no cuenta como tardío", () => {
+    // El barrido inserta la carta la mañana siguiente: drawDate=20 pero drawnAt=21.
+    expect(claimedLate(DAY_1, new Date("2026-06-21T07:00:00-06:00"), SCHEDULE)).toBe(false);
+  });
+
+  it("claimedLate: en un día sin partidos nunca es tardío", () => {
+    expect(claimedLate("2026-06-23", new Date("2026-06-23T20:00:00-06:00"), SCHEDULE)).toBe(false);
+  });
+});
+
+describe("heldExpired (ventana de 10 min)", () => {
+  const drawn = new Date("2026-06-20T12:00:00-06:00");
+  it("false dentro de los 10 min, true pasados", () => {
+    expect(heldExpired(drawn, new Date(drawn.getTime() + 5 * 60_000))).toBe(false);
+    expect(heldExpired(drawn, new Date(drawn.getTime() + 10 * 60_000))).toBe(false); // justo 10' todavía vale
+    expect(heldExpired(drawn, new Date(drawn.getTime() + 10 * 60_000 + 1))).toBe(true);
   });
 });
 
@@ -546,6 +586,38 @@ describe("applyCardEffects", () => {
     const r = applyCardEffects({ ...opts, cards: [] });
     expect(r.points).toEqual(base);
     expect(r.delta).toEqual({ ana: 0, beto: 0 });
+  });
+
+  it("reclamo tardío (late): la carta NO vale (sin efecto), solo cae el descuento", () => {
+    // Ana saca un doblete TARDE: el doblete NO se aplica (M1 queda en 3) y solo come −5.
+    const r = applyCardEffects({
+      ...opts,
+      lateClaimPenalty: 5,
+      cards: [played("doblete", "ana", { effectDate: DAY_1, late: true })],
+    });
+    expect(r.points.ana.M1).toBe(3); // el efecto de la carta NO se aplica
+    expect(r.delta.ana).toBe(-5); // solo el descuento por tarde
+    expect(r.flat.ana).toBe(-5);
+  });
+
+  it("late ataque: la víctima NO se ve afectada (la carta no vale)", () => {
+    // Pedo tardío de ana a beto: normalmente le robaría 5, pero al ser tarde no vale.
+    const r = applyCardEffects({
+      ...opts,
+      lateClaimPenalty: 5,
+      cards: [played("pedo", "ana", { targetId: "beto", late: true })],
+    });
+    expect(r.delta.beto).toBe(0); // la víctima intacta
+    expect(r.delta.ana).toBe(-5); // el dueño solo come el descuento
+  });
+
+  it("late con penalización 0: no vale y no descuenta (queda en cero)", () => {
+    const r = applyCardEffects({
+      ...opts,
+      lateClaimPenalty: 0,
+      cards: [played("speed", "ana", { late: true })], // +2 al toque, pero tarde
+    });
+    expect(r.delta.ana).toBe(0); // ni el +2 ni descuento
   });
 
   it("doblete y diego doblan/triplican el primer partido del día", () => {
@@ -1078,6 +1150,7 @@ describe("resolveDeck / pickDailyCard (sorteo por prode)", () => {
       weights: DEFAULT_FUN_CONFIG.weights,
       karmaTabla: false,
       positional: DEFAULT_FUN_CONFIG.positional,
+      lateClaimPenalty: DEFAULT_FUN_CONFIG.lateClaimPenalty,
     });
     expect(d?.type).toBe("doblete");
     expect(d?.name).toBe("La Tractora");
@@ -1151,7 +1224,12 @@ describe("karmaWeights (sesgo por posición)", () => {
       { id: "leg", mechanic: "saibamba", name: "Leg", emoji: "🔮", description: "", rarity: "legendaria" },
       { id: "mal", mechanic: "nemo", name: "Mal", emoji: "🛏️", description: "", rarity: "maldicion" },
     ]);
-    const cfg = { weights: base, karmaTabla: true, positional: DEFAULT_FUN_CONFIG.positional };
+    const cfg = {
+      weights: base,
+      karmaTabla: true,
+      positional: DEFAULT_FUN_CONFIG.positional,
+      lateClaimPenalty: DEFAULT_FUN_CONFIG.lateClaimPenalty,
+    };
     // Ya ninguna rareza pesa 0 (el líder conserva su tiro a legendaria), así que el
     // sesgo se ve en frecuencia: muestreamos muchos seeds y comparamos.
     const N = 400;

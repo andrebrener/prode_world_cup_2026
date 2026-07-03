@@ -22,6 +22,8 @@ import {
   ALL_CARDS,
   DEFAULT_DECK,
   DEFAULT_FUN_CONFIG,
+  HELD_PLAY_WINDOW_MS,
+  LATE_CLAIM_PENALTY,
   type CardDef,
   type CardRarity,
   type CardType,
@@ -392,18 +394,58 @@ export function caldeadorKoPred(
 
 export type ScheduledMatch = { id: string; kickoff: string };
 
+// El calendario es estático (fixtures + KO_SCHEDULE son constantes): lo armamos una
+// sola vez. Lo consultan el sorteo, el barrido y —por carta— el motor de puntos.
+let SCHEDULE_CACHE: ScheduledMatch[] | null = null;
+
 /** Todos los partidos del torneo (72 de grupos + 32 de llaves) ordenados por kickoff. */
 export function fullSchedule(): ScheduledMatch[] {
+  if (SCHEDULE_CACHE) return SCHEDULE_CACHE;
   const group: ScheduledMatch[] = MATCHES.map((m) => ({ id: m.id, kickoff: m.kickoff }));
   const ko: ScheduledMatch[] = KO_MATCHES.flatMap((m) => {
     const k = koKickoff(m.id);
     return k ? [{ id: m.id, kickoff: k }] : [];
   });
-  return [...group, ...ko].sort(
+  SCHEDULE_CACHE = [...group, ...ko].sort(
     (a, b) =>
       new Date(a.kickoff).getTime() - new Date(b.kickoff).getTime() ||
       a.id.localeCompare(b.id),
   );
+  return SCHEDULE_CACHE;
+}
+
+/**
+ * Kickoff (ms epoch) del primer partido de un día (huso MX), o null si ese día no
+ * tiene partidos. `fullSchedule()` viene ordenado por kickoff, así que el primero
+ * que caiga en el día es el más temprano.
+ */
+export function firstKickoffOfDay(
+  date: string,
+  schedule: ScheduledMatch[] = fullSchedule(),
+): number | null {
+  const m = schedule.find((s) => matchDay(s.kickoff) === date);
+  return m ? new Date(m.kickoff).getTime() : null;
+}
+
+/**
+ * ¿La carta se reclamó tarde? = se sacó el MISMO día MX de su sorteo y DESPUÉS de que
+ * arrancó el primer partido de esa jornada. El "mismo día" descarta las cartas que
+ * inserta el barrido nocturno (auto-maldición/autotiro), cuyo `drawnAt` cae la mañana
+ * siguiente y no son un reclamo tardío del jugador.
+ */
+export function claimedLate(
+  drawDate: string,
+  drawnAt: Date,
+  schedule: ScheduledMatch[] = fullSchedule(),
+): boolean {
+  if (funToday(drawnAt) !== drawDate) return false;
+  const first = firstKickoffOfDay(drawDate, schedule);
+  return first != null && drawnAt.getTime() >= first;
+}
+
+/** ¿Se venció la ventana de 10 min para jugar una carta que salió pidiendo elección? */
+export function heldExpired(drawnAt: Date, now: Date = new Date()): boolean {
+  return now.getTime() - drawnAt.getTime() > HELD_PLAY_WINDOW_MS;
 }
 
 /**
@@ -658,6 +700,12 @@ export type PlayedCardEffect = {
    * a la víctima). Ausente en el resto de las cartas.
    */
   flatPenalty?: number;
+  /**
+   * La carta se reclamó tarde (después de que arrancó el primer partido de su día de
+   * sorteo): se le descuenta un plano al dueño (monto configurable por prode, ver
+   * `opts.lateClaimPenalty`). Lo deriva `toEffect` con `claimedLate`.
+   */
+  late?: boolean;
 };
 
 /** matchId → puntos del miembro en ese partido. */
@@ -724,6 +772,11 @@ export function applyCardEffects(opts: {
    * = se usa el valor oficial del spec.
    */
   flatAmounts?: Partial<Record<CardType, number>>;
+  /**
+   * Puntos que cuesta reclamar la carta tarde (configurable por prode). Se le descuenta
+   * a cada carta con `late`. Ausente = el default del catálogo (LATE_CLAIM_PENALTY).
+   */
+  lateClaimPenalty?: number;
 }): FunEffects {
   const points: Record<string, MatchPointsMap> = {};
   for (const [member, map] of Object.entries(opts.base)) points[member] = { ...map };
@@ -776,7 +829,11 @@ export function applyCardEffects(opts: {
   };
 
   // Orden estable por playedAt para que la resolución sea determinística.
-  const cards = [...opts.cards].sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime());
+  const sortedCards = [...opts.cards].sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime());
+  // Las cartas sacadas TARDE (después del primer partido) no valen: no aplican ningún
+  // efecto — solo el descuento del pase de reclamo tardío. Se filtran de todos los
+  // pases de efecto; ese pase las toma aparte de `sortedCards`.
+  const cards = sortedCards.filter((c) => !c.late);
 
   // ---- Pase 1: modificadores de partido y de día (los ceros pisan al final) ----
   const zeroings: { member: string; matchId: string; card: PlayedCardEffect }[] = [];
@@ -1000,6 +1057,18 @@ export function applyCardEffects(opts: {
     if (ownerD) add(atkDelta, card.ownerId, ownerD);
     add(flat, card.targetId, targetD);
     if (targetD) add(atkDelta, card.targetId, targetD);
+  }
+
+  // ---- Reclamo tardío: descuento plano al que sacó la carta después del primer
+  //      partido del día (por cagón). La carta no valió (se saltea arriba); acá solo
+  //      cae el descuento. El monto lo fija el prode; es daño propio. ----
+  const lateAmt = opts.lateClaimPenalty ?? LATE_CLAIM_PENALTY;
+  if (lateAmt > 0) {
+    for (const card of sortedCards) {
+      if (!card.late) continue;
+      add(flat, card.ownerId, -lateAmt);
+      attribute(card, card.ownerId, -lateAmt);
+    }
   }
 
   const delta: Record<string, number> = {};

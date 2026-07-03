@@ -29,6 +29,7 @@ const DEFAULT_CONFIG_ROW = {
   posCaparazonOdds: DEFAULT_FUN_CONFIG.positional.caparazonOdds,
   posGolpeOdds: DEFAULT_FUN_CONFIG.positional.golpeOdds,
   posRemontadaOdds: DEFAULT_FUN_CONFIG.positional.remontadaOdds,
+  lateClaimPenalty: DEFAULT_FUN_CONFIG.lateClaimPenalty,
 };
 
 /**
@@ -104,6 +105,7 @@ export async function getPoolFunConfig(poolId: string, db: Db = defaultDb): Prom
       golpeOdds: row.posGolpeOdds,
       remontadaOdds: row.posRemontadaOdds,
     },
+    lateClaimPenalty: row.lateClaimPenalty,
   };
 }
 

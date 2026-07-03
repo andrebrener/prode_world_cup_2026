@@ -172,6 +172,9 @@ export const poolFunConfig = sqliteTable("pool_fun_config", {
   posCaparazonOdds: integer("pos_caparazon_odds").notNull().default(4),
   posGolpeOdds: integer("pos_golpe_odds").notNull().default(6),
   posRemontadaOdds: integer("pos_remontada_odds").notNull().default(5),
+  // Puntos que cuesta reclamar la carta tarde (después del primer partido del día).
+  // Editable por el admin. Guardado como magnitud positiva; el motor lo resta.
+  lateClaimPenalty: integer("late_claim_penalty").notNull().default(5),
 });
 
 // Snapshot del ranking al arranque del día (para el "karma de tabla"). El sesgo

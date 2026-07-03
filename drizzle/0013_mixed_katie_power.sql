@@ -1,0 +1,1 @@
+ALTER TABLE `pool_fun_config` ADD `late_claim_penalty` integer DEFAULT 5 NOT NULL;

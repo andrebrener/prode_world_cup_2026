@@ -33,6 +33,43 @@ const RARITIES: CardRarity[] = ["comun", "rara", "legendaria", "maldicion", "ext
 // `as const` para que indexen el estado `w` (que tiene exactamente estas 4 claves).
 const WEIGHTED_RARITIES = ["comun", "rara", "legendaria", "maldicion"] as const;
 
+// Input numérico con buffer de texto local: mientras editás podés dejarlo vacío o
+// intermedio (ej. borrar todo), y recién al salir (blur) se normaliza al mínimo. El
+// padre solo recibe números válidos y ya truncados/clampeados.
+function NumberField({
+  value,
+  min,
+  onChange,
+  className,
+}: {
+  value: number;
+  min: number;
+  onChange: (n: number) => void;
+  className?: string;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const clamp = (raw: string) => Math.max(min, Math.trunc(Number(raw) || min));
+  return (
+    <input
+      type="number"
+      min={min}
+      // Cuando no estás editando (text === null) muestra el valor real del padre.
+      value={text ?? value}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setText(raw);
+        // Solo comiteamos cuando hay un número; vacío/intermedio no toca el estado.
+        if (raw !== "" && Number.isFinite(Number(raw))) onChange(clamp(raw));
+      }}
+      onBlur={(e) => {
+        onChange(clamp(e.target.value));
+        setText(null);
+      }}
+      className={className}
+    />
+  );
+}
+
 export default function PoolAdmin({
   slug,
   poolName,
@@ -209,6 +246,8 @@ function SorteoConfig({
     golpeOdds: config.posGolpeOdds,
     remontadaOdds: config.posRemontadaOdds,
   });
+  // Descuento por sacar la carta tarde (después del primer partido del día). 0 = off.
+  const [latePenalty, setLatePenalty] = useState(config.lateClaimPenalty);
 
   const sum = w.comun + w.rara + w.legendaria + w.maldicion;
   const pct = (weight: number) => (sum > 0 ? (100 * weight) / sum : 100 / 4);
@@ -216,7 +255,6 @@ function SorteoConfig({
   // Solo mostramos los controles de las posicionales que el prode tenga en el mazo.
   const inDeck = new Set(deck.map((c) => c.mechanic));
   const anyPositional = inDeck.has("caparazon") || inDeck.has("golpe") || inDeck.has("remontada");
-  const num = (v: string, min: number) => Math.max(min, Math.trunc(Number(v) || min));
 
   return (
     <section className="rounded-2xl border border-border bg-surface p-5">
@@ -232,11 +270,10 @@ function SorteoConfig({
             <div className="text-xs font-bold uppercase tracking-wide text-muted">
               {RARITY_LABEL[r]}
             </div>
-            <input
-              type="number"
+            <NumberField
               min={0}
               value={w[r]}
-              onChange={(e) => setW({ ...w, [r]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}
+              onChange={(n) => setW({ ...w, [r]: n })}
               className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
             />
             <div className="mt-1 text-xs text-muted">
@@ -288,33 +325,30 @@ function SorteoConfig({
             <div className="mt-3 grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">🚀 Remontada — últimos</span>
-                <input
-                  type="number"
+                <NumberField
                   min={1}
                   value={pos.remontadaBottom}
-                  onChange={(e) => setPos({ ...pos, remontadaBottom: num(e.target.value, 1) })}
+                  onChange={(n) => setPos({ ...pos, remontadaBottom: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">+{pos.remontadaPoints} a los últimos {pos.remontadaBottom} de la tabla</span>
               </label>
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">Puntos — suma</span>
-                <input
-                  type="number"
+                <NumberField
                   min={1}
                   value={pos.remontadaPoints}
-                  onChange={(e) => setPos({ ...pos, remontadaPoints: num(e.target.value, 1) })}
+                  onChange={(n) => setPos({ ...pos, remontadaPoints: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">+{pos.remontadaPoints} puntos al toque</span>
               </label>
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">Probabilidad — 1 en</span>
-                <input
-                  type="number"
+                <NumberField
                   min={1}
                   value={pos.remontadaOdds}
-                  onChange={(e) => setPos({ ...pos, remontadaOdds: num(e.target.value, 1) })}
+                  onChange={(n) => setPos({ ...pos, remontadaOdds: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">~1 cada {pos.remontadaOdds} días</span>
@@ -326,33 +360,30 @@ function SorteoConfig({
             <div className="mt-3 grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">🥊 Golpe — hasta el</span>
-                <input
-                  type="number"
+                <NumberField
                   min={2}
                   value={pos.golpePodio}
-                  onChange={(e) => setPos({ ...pos, golpePodio: num(e.target.value, 2) })}
+                  onChange={(n) => setPos({ ...pos, golpePodio: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">-{pos.golpePoints} del 2º al {pos.golpePodio}º (el líder no)</span>
               </label>
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">Puntos — resta</span>
-                <input
-                  type="number"
+                <NumberField
                   min={1}
                   value={pos.golpePoints}
-                  onChange={(e) => setPos({ ...pos, golpePoints: num(e.target.value, 1) })}
+                  onChange={(n) => setPos({ ...pos, golpePoints: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">-{pos.golpePoints} puntos por estar cerca de la cima</span>
               </label>
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">Probabilidad — 1 en</span>
-                <input
-                  type="number"
+                <NumberField
                   min={1}
                   value={pos.golpeOdds}
-                  onChange={(e) => setPos({ ...pos, golpeOdds: num(e.target.value, 1) })}
+                  onChange={(n) => setPos({ ...pos, golpeOdds: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">~1 cada {pos.golpeOdds} días</span>
@@ -370,11 +401,10 @@ function SorteoConfig({
               </div>
               <label className="block">
                 <span className="text-xs font-semibold text-foreground">Probabilidad — 1 en</span>
-                <input
-                  type="number"
+                <NumberField
                   min={1}
                   value={pos.caparazonOdds}
-                  onChange={(e) => setPos({ ...pos, caparazonOdds: num(e.target.value, 1) })}
+                  onChange={(n) => setPos({ ...pos, caparazonOdds: n })}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
                 />
                 <span className="mt-0.5 block text-xs text-muted">~1 cada {pos.caparazonOdds} días</span>
@@ -383,6 +413,27 @@ function SorteoConfig({
           )}
         </div>
       )}
+
+      {/* Reclamo tardío: descuento por sacar la carta después del primer partido. */}
+      <div className="mt-4 rounded-xl border border-border bg-background p-3">
+        <div className="text-xs font-bold uppercase tracking-wide text-muted">Reclamo tardío ⏰</div>
+        <p className="mt-1 text-xs text-muted">
+          Si no la sacás se vence a las 0hs. Pero si la sacás <strong>después</strong> de que arrancó
+          el primer partido del día, te la llevás igual con este descuento (por cagón).
+        </p>
+        <label className="mt-3 block sm:w-1/2">
+          <span className="text-xs font-semibold text-foreground">Puntos — resta</span>
+          <NumberField
+            min={0}
+            value={latePenalty}
+            onChange={(n) => setLatePenalty(n)}
+            className="mt-1 w-full rounded-lg border border-border bg-surface px-2 py-1 text-sm"
+          />
+          <span className="mt-0.5 block text-xs text-muted">
+            {latePenalty > 0 ? `-${latePenalty} puntos por sacarla tarde` : "desactivado (sin penalización)"}
+          </span>
+        </label>
+      </div>
 
       <button
         disabled={busy}
@@ -403,6 +454,7 @@ function SorteoConfig({
                 posCaparazonOdds: pos.caparazonOdds,
                 posGolpeOdds: pos.golpeOdds,
                 posRemontadaOdds: pos.remontadaOdds,
+                lateClaimPenalty: latePenalty,
               }),
             "Sorteo guardado.",
           )

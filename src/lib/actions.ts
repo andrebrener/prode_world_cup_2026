@@ -65,7 +65,9 @@ import {
   type PoolMode,
 } from "./cardCatalog";
 import {
+  claimedLate,
   funToday,
+  heldExpired,
   matchDay,
   resolveDeck,
   pickDailyCard,
@@ -1045,6 +1047,8 @@ export type FunConfigPatch = {
   posCaparazonOdds: number;
   posGolpeOdds: number;
   posRemontadaOdds: number;
+  // Puntos que cuesta reclamar la carta tarde (magnitud positiva).
+  lateClaimPenalty: number;
 };
 
 /** Edita la config de sorteo del prode (pesos de rareza + karma + posicionales). */
@@ -1074,6 +1078,8 @@ export async function updateFunConfigAction(
     posCaparazonOdds: clamp(cfg.posCaparazonOdds, 1, 365),
     posGolpeOdds: clamp(cfg.posGolpeOdds, 1, 365),
     posRemontadaOdds: clamp(cfg.posRemontadaOdds, 1, 365),
+    // Descuento por sacar tarde: 0 (lo desactiva) hasta un tope sano.
+    lateClaimPenalty: clamp(cfg.lateClaimPenalty, 0, 1000),
   };
   await db
     .insert(poolFunConfig)
@@ -1453,6 +1459,8 @@ type DrawResult = {
   needsTarget?: boolean;
   /** Blanco fijo del admin: el modal deja habilitada solo a esta persona. */
   restrictedTargetId?: string | null;
+  /** La sacaste tarde (post primer partido): la perdiste y comés el descuento. */
+  lost?: boolean;
 };
 
 /** Saca una carta y la juega en el acto (jugada obligada). */
@@ -1466,6 +1474,13 @@ async function drawAndPlay(
 ): Promise<DrawResult> {
   const isCurse = def.kind === "curse";
   const now = new Date();
+  // Sacada tarde (después del primer partido del día): NO vale. Se inserta jugada pero
+  // sin efecto (el motor la saltea por `late`, derivado del drawnAt) y sin pedir
+  // víctima; solo queda el descuento de puntos. Igual ocupa el cupo del día.
+  const late = claimedLate(drawDate, now);
+  // Se marca "jugada" al reclamar tanto la maldición (se aplica sola) como la tardía
+  // (queda quemada). El resto queda en mano hasta que la jugás.
+  const playedNow = isCurse || late;
   const cardId = randomUUID();
 
   try {
@@ -1476,17 +1491,22 @@ async function drawAndPlay(
       drawDate,
       cardType: def.type,
       cardDefId: def.defId,
-      // Maldición: se juega sola al reclamar, atada a su día de sorteo (sin rolear
-      // al próximo día con partidos: una carta de día vale para ese día).
-      status: isCurse ? "played" : "held",
+      status: playedNow ? "played" : "held",
       drawnAt: now,
-      playedAt: isCurse ? now : null,
-      effectDate: isCurse && def.window === "day" ? funToday(now) : null,
-      payload: payload && Object.keys(payload).length ? JSON.stringify(payload) : null,
+      playedAt: playedNow ? now : null,
+      // Maldición de día → atada a su día. Una tardía no aplica nada → sin effectDate.
+      effectDate: isCurse && !late && def.window === "day" ? funToday(now) : null,
+      payload:
+        !late && payload && Object.keys(payload).length ? JSON.stringify(payload) : null,
     });
   } catch {
     // Índice único: ya reclamó hoy (doble click / doble pestaña).
     return { ok: false, error: "Ya reclamaste la carta de hoy. Mañana hay otra." };
+  }
+
+  if (late) {
+    revalidatePath("/", "layout");
+    return { ok: true, card: def, cardId, lost: true };
   }
 
   if (isCurse) {
@@ -1605,6 +1625,12 @@ export async function playCardAction(
   // Una held solo se juega el día que se sacó: si quedó de un día anterior, venció.
   if (row.drawDate !== funToday())
     return { ok: false, error: "Esa carta venció: era de otro día." };
+  // Tenés 10 min desde que la sacaste para jugarla. Si te dormiste, la perdés.
+  if (heldExpired(row.drawnAt))
+    return {
+      ok: false,
+      error: "⏳ Tardaste demasiado: pasaron los 10 minutos y la perdiste por lento 🐌",
+    };
   const baseDef = CARD_CATALOG[row.cardType as CardType];
   if (!baseDef) return { ok: false, error: "Carta desconocida." };
   // Re-skin del prode: si la carta apunta a una def del mazo, usamos su nombre/
