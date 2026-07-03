@@ -289,8 +289,8 @@ export default function FunZone({
         return;
       }
       const def = res.card;
-      // Sacada tarde: la perdiste (no vale) y comés el descuento. Sin reveal ni modal:
-      // solo el cartel. El feed/tabla ya reflejan la pérdida al refrescar.
+      // Sacada tarde y NO-maldición: la perdiste (no vale) y comés el descuento. Sin
+      // reveal ni modal: solo el cartel. El feed/tabla reflejan la pérdida al refrescar.
       if (res.lost) {
         setLastPlay({
           text: `😴 La sacaste tarde: perdiste ${def.emoji} ${def.name} y encima -${state.lateClaimPenalty} puntos por cagón.`,
@@ -317,6 +317,13 @@ export default function FunZone({
           });
         }
       });
+      // Maldición sacada tarde: te cayó igual (es inesquivable) + el descuento por cagón.
+      if (res.late && res.curse) {
+        setLastPlay({
+          text: `😴 Y encima la sacaste tarde: -${state.lateClaimPenalty} puntos extra por cagón.`,
+          bad: true,
+        });
+      }
     });
   }
 

@@ -428,16 +428,26 @@ export function firstKickoffOfDay(
 }
 
 /**
+ * Día (yyyy-mm-dd, huso MX) desde el que rige la regla anti-cagón. Antes de esta fecha
+ * sacar tarde no penalizaba (ni existía la regla), así que NO reclasificamos las cartas
+ * viejas: si lo hiciéramos, ~50 cartas de todo el torneo comerían un -5 retroactivo
+ * injusto (las sacaron cuando era gratis). Solo cuenta de acá en adelante.
+ */
+export const ANTI_CAGON_START_DAY = "2026-07-03";
+
+/**
  * ¿La carta se reclamó tarde? = se sacó el MISMO día MX de su sorteo y DESPUÉS de que
  * arrancó el primer partido de esa jornada. El "mismo día" descarta las cartas que
  * inserta el barrido nocturno (auto-maldición/autotiro), cuyo `drawnAt` cae la mañana
- * siguiente y no son un reclamo tardío del jugador.
+ * siguiente y no son un reclamo tardío del jugador. Y solo desde `ANTI_CAGON_START_DAY`:
+ * lo sacado antes del lanzamiento no se penaliza retroactivamente.
  */
 export function claimedLate(
   drawDate: string,
   drawnAt: Date,
   schedule: ScheduledMatch[] = fullSchedule(),
 ): boolean {
+  if (drawDate < ANTI_CAGON_START_DAY) return false;
   if (funToday(drawnAt) !== drawDate) return false;
   const first = firstKickoffOfDay(drawDate, schedule);
   return first != null && drawnAt.getTime() >= first;
@@ -830,10 +840,13 @@ export function applyCardEffects(opts: {
 
   // Orden estable por playedAt para que la resolución sea determinística.
   const sortedCards = [...opts.cards].sort((a, b) => a.playedAt.getTime() - b.playedAt.getTime());
-  // Las cartas sacadas TARDE (después del primer partido) no valen: no aplican ningún
-  // efecto — solo el descuento del pase de reclamo tardío. Se filtran de todos los
-  // pases de efecto; ese pase las toma aparte de `sortedCards`.
-  const cards = sortedCards.filter((c) => !c.late);
+  // Las cartas sacadas TARDE (después del primer partido) no valen: no aplican efecto
+  // — EXCEPTO las maldiciones, que son inesquivables y te caen igual (como si no la
+  // sacaras). Los buffs/ataques/sociales tardíos se filtran de todos los pases de
+  // efecto; el descuento por reclamo tardío corre aparte, sobre `sortedCards`.
+  const cards = sortedCards.filter(
+    (c) => !c.late || CARD_CATALOG[c.cardType]?.kind === "curse",
+  );
 
   // ---- Pase 1: modificadores de partido y de día (los ceros pisan al final) ----
   const zeroings: { member: string; matchId: string; card: PlayedCardEffect }[] = [];

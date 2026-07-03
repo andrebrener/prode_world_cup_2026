@@ -1461,6 +1461,8 @@ type DrawResult = {
   restrictedTargetId?: string | null;
   /** La sacaste tarde (post primer partido): la perdiste y comés el descuento. */
   lost?: boolean;
+  /** La sacaste tarde pero era maldición: te cayó igual + el descuento (cartel). */
+  late?: boolean;
 };
 
 /** Saca una carta y la juega en el acto (jugada obligada). */
@@ -1474,12 +1476,12 @@ async function drawAndPlay(
 ): Promise<DrawResult> {
   const isCurse = def.kind === "curse";
   const now = new Date();
-  // Sacada tarde (después del primer partido del día): NO vale. Se inserta jugada pero
-  // sin efecto (el motor la saltea por `late`, derivado del drawnAt) y sin pedir
-  // víctima; solo queda el descuento de puntos. Igual ocupa el cupo del día.
+  // Sacada tarde (después del primer partido del día). Una MALDICIÓN te cae igual (es
+  // inesquivable, como si no la sacaras); un buff/ataque/social se pierde (no vale).
+  // En los dos casos comés el descuento por reclamo tardío (derivado del drawnAt).
   const late = claimedLate(drawDate, now);
-  // Se marca "jugada" al reclamar tanto la maldición (se aplica sola) como la tardía
-  // (queda quemada). El resto queda en mano hasta que la jugás.
+  // Se marca "jugada" al reclamar: la maldición (se aplica sola, tarde o no) y la
+  // tardía no-maldición (queda quemada). El resto queda en mano hasta que la jugás.
   const playedNow = isCurse || late;
   const cardId = randomUUID();
 
@@ -1494,10 +1496,10 @@ async function drawAndPlay(
       status: playedNow ? "played" : "held",
       drawnAt: now,
       playedAt: playedNow ? now : null,
-      // Maldición de día → atada a su día. Una tardía no aplica nada → sin effectDate.
-      effectDate: isCurse && !late && def.window === "day" ? funToday(now) : null,
-      payload:
-        !late && payload && Object.keys(payload).length ? JSON.stringify(payload) : null,
+      // Maldición de día → atada a su día (tarde o no: igual cae). Una tardía no-
+      // maldición no aplica nada → sin effectDate.
+      effectDate: isCurse && def.window === "day" ? funToday(now) : null,
+      payload: payload && Object.keys(payload).length ? JSON.stringify(payload) : null,
     });
   } catch {
     // Índice único: ya reclamó hoy (doble click / doble pestaña).
@@ -1506,7 +1508,10 @@ async function drawAndPlay(
 
   if (late) {
     revalidatePath("/", "layout");
-    return { ok: true, card: def, cardId, lost: true };
+    // Maldición tarde: te cayó igual (curse + late para el cartel). El resto: perdida.
+    return isCurse
+      ? { ok: true, card: def, cardId, curse: true, late: true }
+      : { ok: true, card: def, cardId, lost: true };
   }
 
   if (isCurse) {

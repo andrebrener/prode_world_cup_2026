@@ -650,7 +650,9 @@ function computeAnnulledMatches(
     const spec = CARD_CATALOG[c.cardType as CardType]?.spec;
     if (spec?.outcome !== "zero_day" && spec?.outcome !== "steal_day_points") continue;
     const effect = toEffect(c, defsById);
-    if (effect.late) continue; // sacada tarde: no vale, no anula nada
+    // Sacada tarde y no-maldición: no vale, no anula nada. (Una maldición tardía sí
+    // cae igual, así que su anulación de día se mantiene.)
+    if (effect.late && CARD_CATALOG[c.cardType as CardType]?.kind !== "curse") continue;
     const affected = affectedIdOf(effect);
     if (!affected) continue;
     // Si el admin acotó la carta al primer partido, solo ese suma a la anulación.
@@ -1400,8 +1402,12 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
   const myTodayDef = myTodayCard
     ? (viewOf(myTodayCard, defsById) ?? CARD_CATALOG[myTodayCard.cardType as CardType])
     : null;
-  // La sacó tarde → la perdió (para mostrar el cartel también tras recargar).
-  const myTodayLate = myTodayCard ? claimedLate(myTodayCard.drawDate, myTodayCard.drawnAt) : false;
+  // La sacó tarde y NO era maldición → la perdió (cartel también tras recargar). Una
+  // maldición tardía le cayó igual: se muestra normal (no como "perdida").
+  const myTodayLate =
+    myTodayCard != null &&
+    myTodayDef?.kind !== "curse" &&
+    claimedLate(myTodayCard.drawDate, myTodayCard.drawnAt);
   const myCardToday = myTodayDef
     ? {
         name: myTodayDef.name,
@@ -1482,8 +1488,9 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
       const playedDay = funToday(c.playedAt!);
       const backfire = c.reflected && c.targetParticipantId === c.participantId;
       const auto = playedDay !== c.drawDate && !backfire;
-      // Sacada tarde: la perdió (no valió), solo comió el descuento.
-      const late = claimedLate(c.drawDate, c.drawnAt);
+      // Sacada tarde: la perdió (no valió), solo comió el descuento. Las maldiciones
+      // tardías NO cuentan como "perdidas" (le cayeron igual): narran normal.
+      const late = claimedLate(c.drawDate, c.drawnAt) && def?.kind !== "curse";
       return {
         id: c.id,
         at: c.playedAt!,

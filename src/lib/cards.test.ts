@@ -107,22 +107,37 @@ describe("firstKickoffOfDay / claimedLate (reclamo tardío)", () => {
     expect(firstKickoffOfDay("2026-06-23", SCHEDULE)).toBeNull(); // día sin partidos
   });
 
+  // Calendario post-lanzamiento (la regla rige desde 2026-07-03): M-J1/M-J2 el 10/jul.
+  const J_SCHEDULE = [
+    { id: "MJ1", kickoff: "2026-07-10T12:00:00-06:00" },
+    { id: "MJ2", kickoff: "2026-07-10T18:00:00-06:00" },
+    { id: "MJ3", kickoff: "2026-07-11T12:00:00-06:00" },
+  ];
+  const JDAY = "2026-07-10";
+
   it("claimedLate: false antes del primer partido, true después", () => {
-    // 08:00 MX del 20, antes de M1 (12:00) → a tiempo.
-    expect(claimedLate(DAY_1, new Date("2026-06-20T08:00:00-06:00"), SCHEDULE)).toBe(false);
-    // Justo al kickoff de M1 → ya es tarde.
-    expect(claimedLate(DAY_1, new Date("2026-06-20T12:00:00-06:00"), SCHEDULE)).toBe(true);
-    // 18:00, bien pasado → tarde.
-    expect(claimedLate(DAY_1, new Date("2026-06-20T18:30:00-06:00"), SCHEDULE)).toBe(true);
+    // 08:00 MX, antes de MJ1 (12:00) → a tiempo.
+    expect(claimedLate(JDAY, new Date("2026-07-10T08:00:00-06:00"), J_SCHEDULE)).toBe(false);
+    // Justo al kickoff de MJ1 → ya es tarde.
+    expect(claimedLate(JDAY, new Date("2026-07-10T12:00:00-06:00"), J_SCHEDULE)).toBe(true);
+    // 18:30, bien pasado → tarde.
+    expect(claimedLate(JDAY, new Date("2026-07-10T18:30:00-06:00"), J_SCHEDULE)).toBe(true);
+  });
+
+  it("claimedLate: NO penaliza retroactivo lo sacado antes del lanzamiento (2026-07-03)", () => {
+    // Mismo caso pero en junio, tarde de toda la vida: no cuenta (regla no vigente aún).
+    expect(claimedLate(DAY_1, new Date("2026-06-20T18:30:00-06:00"), SCHEDULE)).toBe(false);
+    // El 2 de julio tampoco (la regla arranca el 3 a las 0hs MX).
+    expect(claimedLate("2026-07-02", new Date("2026-07-02T23:00:00-06:00"), SCHEDULE)).toBe(false);
   });
 
   it("claimedLate: un drawnAt de OTRO día MX (barrido nocturno) no cuenta como tardío", () => {
-    // El barrido inserta la carta la mañana siguiente: drawDate=20 pero drawnAt=21.
-    expect(claimedLate(DAY_1, new Date("2026-06-21T07:00:00-06:00"), SCHEDULE)).toBe(false);
+    // El barrido inserta la carta la mañana siguiente: drawDate=10 pero drawnAt=11.
+    expect(claimedLate(JDAY, new Date("2026-07-11T07:00:00-06:00"), J_SCHEDULE)).toBe(false);
   });
 
   it("claimedLate: en un día sin partidos nunca es tardío", () => {
-    expect(claimedLate("2026-06-23", new Date("2026-06-23T20:00:00-06:00"), SCHEDULE)).toBe(false);
+    expect(claimedLate("2026-07-13", new Date("2026-07-13T20:00:00-06:00"), J_SCHEDULE)).toBe(false);
   });
 });
 
@@ -609,6 +624,16 @@ describe("applyCardEffects", () => {
     });
     expect(r.delta.beto).toBe(0); // la víctima intacta
     expect(r.delta.ana).toBe(-5); // el dueño solo come el descuento
+  });
+
+  it("late maldición: cae IGUAL (inesquivable) y encima el descuento", () => {
+    // Golpe (maldición, -15) sacado tarde: el -15 se aplica igual + el -5 por tarde.
+    const r = applyCardEffects({
+      ...opts,
+      lateClaimPenalty: 5,
+      cards: [played("golpe", "ana", { late: true })],
+    });
+    expect(r.delta.ana).toBe(-20); // -15 del golpe + -5 por tarde
   });
 
   it("late con penalización 0: no vale y no descuenta (queda en cero)", () => {
