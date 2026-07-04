@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { motion, LayoutGroup, AnimatePresence } from "framer-motion";
 import { teamName, teamFlag } from "@/lib/fixtures";
 import {
@@ -39,14 +39,38 @@ const DESKTOP: Zoom = {
   showMeta: true,
 };
 
-/** Niveles del slider mobile: de 16avos (zoom in) a la Final (todo el cuadro). */
-const MOBILE_LEVELS: (Zoom & { round: KoRound; label: string; bars: number })[] = [
-  { round: "R32", label: "16avos", card: "w-32", conn: "w-4", line: "w-2", text: "text-[11px]", showName: true, showMeta: true, bars: 5 },
-  { round: "R16", label: "Octavos", card: "w-28", conn: "w-4", line: "w-2", text: "text-[10px]", showName: true, showMeta: true, bars: 4 },
-  { round: "QF", label: "Cuartos", card: "w-24", conn: "w-3", line: "w-2", text: "text-[10px]", showName: false, showMeta: true, bars: 3 },
-  { round: "SF", label: "Semis", card: "w-20", conn: "w-3", line: "w-2", text: "text-[9px]", showName: false, showMeta: false, bars: 2 },
-  { round: "F", label: "Final", card: "w-14", conn: "w-2", line: "w-1", text: "text-[9px]", showName: false, showMeta: false, bars: 0 },
-];
+/** Rondas de knockout, de izquierda (16avos) a derecha (Final). */
+const ROUNDS: KoRound[] = ["R32", "R16", "QF", "SF", "F"];
+/** Barras del iconito de densidad por ronda (0 = trofeo, la Final). */
+const ROUND_BARS: Record<number, number> = { 0: 5, 1: 4, 2: 3, 3: 2, 4: 0 };
+
+/** Config de tarjetas según cuántas columnas (rondas) hay en el rango visible:
+ *  menos columnas → tarjetas más grandes y con más detalle. */
+function zoomForCols(n: number): Zoom {
+  if (n <= 1) return { card: "w-40", conn: "w-5", line: "w-2", text: "text-xs", showName: true, showMeta: true };
+  if (n === 2) return { card: "w-32", conn: "w-4", line: "w-2", text: "text-[11px]", showName: true, showMeta: true };
+  if (n === 3) return { card: "w-28", conn: "w-3", line: "w-2", text: "text-[10px]", showName: true, showMeta: true };
+  if (n === 4) return { card: "w-20", conn: "w-3", line: "w-1", text: "text-[9px]", showName: false, showMeta: true };
+  return { card: "w-16", conn: "w-2", line: "w-1", text: "text-[9px]", showName: false, showMeta: false };
+}
+
+/** Cruces de la ronda `target` en orden vertical del cuadro (arriba → abajo),
+ *  recorriendo el árbol desde la Final (home antes que away). */
+function rootsInOrder(
+  id: string,
+  target: KoRound,
+  byId: Record<string, ResolvedKoMatch>,
+): string[] {
+  const m = byId[id];
+  if (!m) return [];
+  if (m.round === target) return [id];
+  const kids = childrenOf(id);
+  if (!kids) return [];
+  return [
+    ...rootsInOrder(kids[0], target, byId),
+    ...rootsInOrder(kids[1], target, byId),
+  ];
+}
 
 /** Detecta si estamos en desktop (≥640px). Devuelve null hasta montar (evita flash). */
 function useIsDesktop(): boolean | null {
@@ -103,13 +127,26 @@ function Side({
   );
 }
 
-function MatchCard({ m, zoom }: { m: ResolvedKoMatch; zoom: Zoom }) {
+function MatchCard({
+  m,
+  zoom,
+  shared,
+}: {
+  m: ResolvedKoMatch;
+  zoom: Zoom;
+  // En mobile compartimos layoutId por cruce: la misma tarjeta "vuela" y se
+  // redimensiona al cambiar el rango, en vez de aparecer/desaparecer de golpe.
+  shared?: boolean;
+}) {
   const r = m.result;
   return (
     <motion.div
       layout
-      data-round={m.round}
-      transition={{ type: "spring", stiffness: 320, damping: 34 }}
+      layoutId={shared ? `card-${m.id}` : undefined}
+      initial={shared ? { opacity: 0, scale: 0.9 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={shared ? { opacity: 0, scale: 0.9 } : undefined}
+      transition={{ type: "spring", stiffness: 300, damping: 32, opacity: { duration: 0.18 } }}
       className={`${zoom.card} shrink-0 overflow-hidden rounded-lg border border-border bg-surface`}
     >
       <AnimatePresence initial={false}>
@@ -164,6 +201,8 @@ function Node({
   byId,
   zoom,
   below,
+  leafRound,
+  shared,
 }: {
   id: string;
   byId: Record<string, ResolvedKoMatch>;
@@ -171,15 +210,20 @@ function Node({
   // Contenido anclado debajo del cruce (lo usa la raíz para colgar el 3er puesto
   // bajo la final sin descentrar el conector).
   below?: ReactNode;
+  // Ronda en la que se corta la expansión: esos cruces se dibujan como hoja (sin
+  // hijos). Sirve para mostrar solo un rango de rondas en mobile.
+  leafRound?: KoRound;
+  // Anima las tarjetas con layoutId compartido (mobile).
+  shared?: boolean;
 }) {
   const m = byId[id];
   if (!m) return null;
-  const kids = childrenOf(id);
+  const kids = m.round === leafRound ? null : childrenOf(id);
 
   if (!kids) {
     return (
       <div className="flex items-center">
-        <MatchCard m={m} zoom={zoom} />
+        <MatchCard m={m} zoom={zoom} shared={shared} />
       </div>
     );
   }
@@ -189,10 +233,10 @@ function Node({
       {/* Los dos cruces que alimentan a este */}
       <div className="flex flex-col">
         <div className="flex flex-1 items-center">
-          <Node id={kids[0]} byId={byId} zoom={zoom} />
+          <Node id={kids[0]} byId={byId} zoom={zoom} leafRound={leafRound} shared={shared} />
         </div>
         <div className="flex flex-1 items-center">
-          <Node id={kids[1]} byId={byId} zoom={zoom} />
+          <Node id={kids[1]} byId={byId} zoom={zoom} leafRound={leafRound} shared={shared} />
         </div>
       </div>
       {/* Conector en ┤: verticales que unen ambos hijos con la altura del padre */}
@@ -206,7 +250,7 @@ function Node({
       <div className="flex items-center">
         <div className={`h-0.5 bg-border transition-all duration-300 ${zoom.line}`} />
         <div className="relative">
-          <MatchCard m={m} zoom={zoom} />
+          <MatchCard m={m} zoom={zoom} shared={shared} />
           {below}
         </div>
       </div>
@@ -275,24 +319,8 @@ function BracketTree({
 
 export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[] }) {
   const isDesktop = useIsDesktop();
-  // Mobile arranca en 16avos (zoom in, como el video). Desktop no lo usa.
-  const [levelIdx, setLevelIdx] = useState(0);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  const level = MOBILE_LEVELS[levelIdx];
-
-  // En mobile, al cambiar de ronda hacemos scroll para centrar esa columna.
-  useEffect(() => {
-    if (isDesktop !== false) return;
-    const c = scrollRef.current;
-    if (!c) return;
-    const el = c.querySelector(`[data-round="${level.round}"]`) as HTMLElement | null;
-    if (!el) return;
-    const cRect = c.getBoundingClientRect();
-    const eRect = el.getBoundingClientRect();
-    const delta = eRect.left - cRect.left - (c.clientWidth - eRect.width) / 2;
-    c.scrollBy({ left: delta, behavior: "smooth" });
-  }, [levelIdx, isDesktop, level.round]);
+  // Mobile: rango de rondas visibles [inicio, fin]. Default 16avos → Cuartos.
+  const [range, setRange] = useState<[number, number]>([0, 2]);
 
   const byId: Record<string, ResolvedKoMatch> = Object.fromEntries(
     matches.map((m) => [m.id, m]),
@@ -313,39 +341,96 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
     );
   }
 
-  // MOBILE: slider con rondas rotuladas arriba de los controles de densidad.
+  // MOBILE: selector de RANGO. Tocar un notch mueve el extremo más cercano, así
+  // se elige desde qué ronda hasta qué ronda se ve (como el pill de @stephmouss).
+  const [start, end] = range;
+  const zoom = zoomForCols(end - start + 1);
+  const roots = rootsInOrder("104", ROUNDS[end], byId);
+  const showThird = ROUNDS[end] === "F" && third;
+
+  const tapNotch = (i: number) =>
+    setRange(([s, e]) => {
+      if (i < s) return [i, e];
+      if (i > e) return [s, i];
+      // Dentro del rango: contraigo el extremo más cercano hacia el toque.
+      return i - s <= e - i ? [i, e] : [s, i];
+    });
+
   return (
     <LayoutGroup>
       <div className="mb-4">
         {/* Labels de ronda, alineadas con cada notch (como el bracket de @stephmouss). */}
-        <div className="mb-1 grid grid-cols-5 gap-1 text-center text-[10px] font-bold leading-tight">
-          {MOBILE_LEVELS.map((l, i) => (
-            <span key={l.round} className={i === levelIdx ? "text-primary" : "text-muted"}>
-              {l.label}
+        <div className="mb-1 grid grid-cols-5 text-center text-[10px] font-bold leading-tight">
+          {ROUNDS.map((round, i) => (
+            <span
+              key={round}
+              className={i >= start && i <= end ? "text-primary" : "text-muted"}
+            >
+              {ROUND_SHORT[round]}
             </span>
           ))}
         </div>
-        {/* Track de densidad con el notch activo resaltado (el "handle"). */}
-        <div className="grid grid-cols-5 gap-1 rounded-xl border border-border bg-surface p-1">
-          {MOBILE_LEVELS.map((l, i) => (
-            <button
-              key={l.round}
-              type="button"
-              onClick={() => setLevelIdx(i)}
-              aria-label={`Ver ${l.label}`}
-              aria-pressed={i === levelIdx}
-              className={`flex h-9 items-center justify-center rounded-lg transition ${
-                i === levelIdx ? "bg-primary shadow-sm" : "hover:bg-background/60"
-              }`}
-            >
-              <ZoomIcon bars={l.bars} active={i === levelIdx} />
-            </button>
-          ))}
+        {/* Track: el "pill" resaltado abarca el rango [inicio, fin] con agarres ‹ ›. */}
+        <div className="grid grid-cols-5 overflow-hidden rounded-xl border border-border bg-surface">
+          {ROUNDS.map((round, i) => {
+            const inRange = i >= start && i <= end;
+            return (
+              <button
+                key={round}
+                type="button"
+                onClick={() => tapNotch(i)}
+                aria-label={`Ronda ${ROUND_SHORT[round]}`}
+                aria-pressed={inRange}
+                className={`relative flex h-10 items-center justify-center border-r border-border/60 last:border-r-0 transition ${
+                  inRange ? "bg-primary" : "hover:bg-background/60"
+                }`}
+              >
+                {inRange && i === start && (
+                  <span className="absolute left-1 text-xs font-bold text-background/70">‹</span>
+                )}
+                <ZoomIcon bars={ROUND_BARS[i]} active={inRange} />
+                {inRange && i === end && (
+                  <span className="absolute right-1 text-xs font-bold text-background/70">›</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <div ref={scrollRef} className="overflow-x-auto pb-2">
-        <BracketTree byId={byId} third={third} zoom={level} />
+      <div className="overflow-x-auto pb-2">
+        {/* Crossfade entre rangos: el contenedor viejo se desvanece mientras las
+            tarjetas con layoutId compartido "vuelan" a su nuevo tamaño/posición. */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={`${start}-${end}`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="flex min-w-max flex-col gap-3"
+          >
+            {/* Cada cruce de la ronda `fin` es una raíz; el árbol se corta en `inicio`. */}
+            {roots.map((rid) => (
+              <Node
+                key={rid}
+                id={rid}
+                byId={byId}
+                zoom={zoom}
+                leafRound={ROUNDS[start]}
+                shared
+              />
+            ))}
+            {showThird && (
+              <div className="pt-1">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-muted">
+                  3.er puesto
+                </div>
+                <MatchCard m={third} zoom={zoom} shared />
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </LayoutGroup>
   );
