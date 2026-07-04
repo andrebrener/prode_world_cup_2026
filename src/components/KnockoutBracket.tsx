@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, LayoutGroup, AnimatePresence } from "framer-motion";
 import { teamName, teamFlag } from "@/lib/fixtures";
 import {
@@ -321,6 +321,8 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
   const isDesktop = useIsDesktop();
   // Mobile: rango de rondas visibles [inicio, fin]. Default 16avos → Cuartos.
   const [range, setRange] = useState<[number, number]>([0, 2]);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<null | "start" | "end">(null);
 
   const byId: Record<string, ResolvedKoMatch> = Object.fromEntries(
     matches.map((m) => [m.id, m]),
@@ -346,7 +348,6 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
   const [start, end] = range;
   const zoom = zoomForCols(end - start + 1);
   const roots = rootsInOrder("104", ROUNDS[end], byId);
-  const showThird = ROUNDS[end] === "F" && third;
 
   const tapNotch = (i: number) =>
     setRange(([s, e]) => {
@@ -355,6 +356,31 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
       // Dentro del rango: contraigo el extremo más cercano hacia el toque.
       return i - s <= e - i ? [i, e] : [s, i];
     });
+
+  // Arrastre de los extremos ‹ › para estirar/achicar el rango.
+  const notchAt = (clientX: number) => {
+    const el = trackRef.current;
+    if (!el) return 0;
+    const r = el.getBoundingClientRect();
+    const idx = Math.floor(((clientX - r.left) / r.width) * ROUNDS.length);
+    return Math.max(0, Math.min(ROUNDS.length - 1, idx));
+  };
+  const onGripDown = (edge: "start" | "end") => (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = edge;
+  };
+  const onGripMove = (e: React.PointerEvent) => {
+    if (!dragRef.current) return;
+    const i = notchAt(e.clientX);
+    setRange(([s, en]) =>
+      dragRef.current === "start" ? [Math.min(i, en), en] : [s, Math.max(i, s)],
+    );
+  };
+  const onGripUp = (e: React.PointerEvent) => {
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    dragRef.current = null;
+  };
 
   return (
     <LayoutGroup>
@@ -370,31 +396,51 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
             </span>
           ))}
         </div>
-        {/* Track: el "pill" resaltado abarca el rango [inicio, fin] con agarres ‹ ›. */}
-        <div className="grid grid-cols-5 overflow-hidden rounded-xl border border-border bg-surface">
-          {ROUNDS.map((round, i) => {
-            const inRange = i >= start && i <= end;
-            return (
-              <button
-                key={round}
-                type="button"
-                onClick={() => tapNotch(i)}
-                aria-label={`Ronda ${ROUND_SHORT[round]}`}
-                aria-pressed={inRange}
-                className={`relative flex h-10 items-center justify-center border-r border-border/60 last:border-r-0 transition ${
-                  inRange ? "bg-primary" : "hover:bg-background/60"
-                }`}
-              >
-                {inRange && i === start && (
-                  <span className="absolute left-1 text-xs font-bold text-background/70">‹</span>
-                )}
-                <ZoomIcon bars={ROUND_BARS[i]} active={inRange} />
-                {inRange && i === end && (
-                  <span className="absolute right-1 text-xs font-bold text-background/70">›</span>
-                )}
-              </button>
-            );
-          })}
+        {/* Track: el "pill" abarca [inicio, fin]. Se puede tocar un notch o
+            arrastrar los extremos ‹ › para estirar/achicar el rango. */}
+        <div className="relative">
+          <div
+            ref={trackRef}
+            className="grid grid-cols-5 overflow-hidden rounded-xl border border-border bg-surface"
+          >
+            {ROUNDS.map((round, i) => {
+              const inRange = i >= start && i <= end;
+              return (
+                <button
+                  key={round}
+                  type="button"
+                  onClick={() => tapNotch(i)}
+                  aria-label={`Ronda ${ROUND_SHORT[round]}`}
+                  aria-pressed={inRange}
+                  className={`flex h-10 items-center justify-center border-r border-border/60 last:border-r-0 transition ${
+                    inRange ? "bg-primary" : "hover:bg-background/60"
+                  }`}
+                >
+                  <ZoomIcon bars={ROUND_BARS[i]} active={inRange} />
+                </button>
+              );
+            })}
+          </div>
+          {/* Agarres arrastrables en los bordes del pill. */}
+          {(
+            [
+              ["start", start, "‹"],
+              ["end", end + 1, "›"],
+            ] as const
+          ).map(([edge, pos, chevron]) => (
+            <button
+              key={edge}
+              type="button"
+              aria-label={edge === "start" ? "Mover inicio" : "Mover fin"}
+              onPointerDown={onGripDown(edge)}
+              onPointerMove={onGripMove}
+              onPointerUp={onGripUp}
+              style={{ left: `${(pos / ROUNDS.length) * 100}%` }}
+              className="absolute top-0 flex h-10 w-5 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center rounded-md border border-primary bg-background text-sm font-bold text-primary shadow"
+            >
+              {chevron}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -410,7 +456,8 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
             transition={{ duration: 0.2 }}
             className="flex min-w-max flex-col gap-3"
           >
-            {/* Cada cruce de la ronda `fin` es una raíz; el árbol se corta en `inicio`. */}
+            {/* Cada cruce de la ronda `fin` es una raíz; el árbol se corta en `inicio`.
+                El 3er puesto cuelga de la Final (mismo nivel), no suelto abajo. */}
             {roots.map((rid) => (
               <Node
                 key={rid}
@@ -419,16 +466,18 @@ export default function KnockoutBracket({ matches }: { matches: ResolvedKoMatch[
                 zoom={zoom}
                 leafRound={ROUNDS[start]}
                 shared
+                below={
+                  rid === "104" && third ? (
+                    <div className="absolute left-0 top-full w-full pt-3">
+                      <div className="mb-1 text-center text-[10px] font-bold uppercase tracking-wide text-muted">
+                        3.er puesto
+                      </div>
+                      <MatchCard m={third} zoom={zoom} shared />
+                    </div>
+                  ) : undefined
+                }
               />
             ))}
-            {showThird && (
-              <div className="pt-1">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-muted">
-                  3.er puesto
-                </div>
-                <MatchCard m={third} zoom={zoom} shared />
-              </div>
-            )}
           </motion.div>
         </AnimatePresence>
       </div>
