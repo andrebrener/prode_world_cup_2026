@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/daily-fun-email",
-      "schedule": "0 13 * * *"
+      "schedule": "0 8 * * *"
     }
   ]
 }

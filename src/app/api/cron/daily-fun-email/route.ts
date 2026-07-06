@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   // sendPushToParticipants ya filtra a los que activaron notificaciones.
   const pushJobs: { pool: Pool; memberIds: string[] }[] = [];
 
-  // Día que recién cerró (huso MX): a las 07:00 MX que corre el cron, "ayer" ya
+  // Día que recién cerró (huso MX): a las 02:00 MX que corre el cron, "ayer" ya
   // terminó. Es el día que barremos para auto-maldecir a los que no sacaron carta.
   const yesterday = funYesterday();
   let cursed = 0;
