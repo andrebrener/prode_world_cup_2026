@@ -831,13 +831,19 @@ export default function FunZone({
               g.rest ? (
                 <div
                   key={g.day}
-                  className="flex items-center gap-2 rounded-xl border border-dashed border-border/60 bg-background/20 px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted"
+                  className="rounded-xl border border-dashed border-border/60 bg-background/20 px-3 py-2"
                 >
-                  <span>🗓️</span>
-                  {fmtDay(g.day, state.today)}
-                  <span className="ml-auto font-normal normal-case tracking-normal">
-                    Día de descanso · sin partidos, sin cartas
-                  </span>
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted">
+                    <span>🗓️</span>
+                    {fmtDay(g.day, state.today)}
+                    <span className="ml-auto font-normal normal-case tracking-normal">
+                      Día de descanso · sin partidos, sin cartas
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted">
+                    😏 Si te iba a salir una buena, el bicho te cagó. Si te iba a salir
+                    una mala, el bicho te salvó. Hoy no hay carta para nadie.
+                  </p>
                 </div>
               ) : (
               <details
