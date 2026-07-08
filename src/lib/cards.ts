@@ -438,6 +438,31 @@ export function hasMatchesOnDay(
   return schedule.some((s) => matchDay(s.kickoff) === date);
 }
 
+/** Día calendario siguiente a un yyyy-mm-dd (aritmética pura, sin huso). */
+function nextCalendarDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Días de descanso (sin partidos, huso MX) del torneo hasta `today` inclusive,
+ * desde el primer día con partido en adelante. Para marcarlos en el libro de pases:
+ * los días de descanso no tienen jugadas, así que sin esto no aparecerían.
+ */
+export function restDaysUntil(
+  today: string,
+  schedule: ScheduledMatch[] = fullSchedule(),
+): string[] {
+  const matchDays = new Set(schedule.map((s) => matchDay(s.kickoff)));
+  const first = [...matchDays].sort()[0];
+  if (!first || today < first) return [];
+  const out: string[] = [];
+  for (let d = first; d <= today; d = nextCalendarDay(d)) {
+    if (!matchDays.has(d)) out.push(d);
+  }
+  return out;
+}
+
 /**
  * Día (yyyy-mm-dd, huso MX) desde el que rige la regla anti-cagón. Antes de esta fecha
  * sacar tarde no penalizaba (ni existía la regla), así que NO reclasificamos las cartas

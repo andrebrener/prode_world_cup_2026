@@ -253,16 +253,20 @@ export default function FunZone({
   // (derivado: no hace falta sincronizar estado). Si no, vale lo que elegiste.
   const effectiveTarget = lockedValid && lockedTarget ? lockedTarget : targetId;
 
-  // Historial agrupado por día (hoy expandido, el resto colapsado).
+  // Historial agrupado por día (hoy expandido, el resto colapsado). Los días de
+  // descanso (sin partidos → sin jugadas) se intercalan como marcador, ordenado todo
+  // por día de más nuevo a más viejo.
   const feedByDay = useMemo(() => {
-    const groups: { day: string; items: FunFeedItem[] }[] = [];
+    const groups: { day: string; items: FunFeedItem[]; rest?: boolean }[] = [];
     for (const f of state.feed) {
       const last = groups[groups.length - 1];
       if (last && last.day === f.day) last.items.push(f);
       else groups.push({ day: f.day, items: [f] });
     }
+    for (const day of state.restDays) groups.push({ day, items: [], rest: true });
+    groups.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
     return groups;
-  }, [state.feed]);
+  }, [state.feed, state.restDays]);
 
   function showReveal(card: CardDef, curse: boolean, then?: () => void) {
     setFlipped(false);
@@ -823,7 +827,19 @@ export default function FunZone({
             El libro de pases
           </h3>
           <div className="flex flex-col gap-2">
-            {feedByDay.map((g, gi) => (
+            {feedByDay.map((g, gi) =>
+              g.rest ? (
+                <div
+                  key={g.day}
+                  className="flex items-center gap-2 rounded-xl border border-dashed border-border/60 bg-background/20 px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted"
+                >
+                  <span>🗓️</span>
+                  {fmtDay(g.day, state.today)}
+                  <span className="ml-auto font-normal normal-case tracking-normal">
+                    Día de descanso · sin partidos, sin cartas
+                  </span>
+                </div>
+              ) : (
               <details
                 key={g.day}
                 open={gi === 0}
@@ -869,7 +885,8 @@ export default function FunZone({
                   ))}
                 </ul>
               </details>
-            ))}
+              ),
+            )}
           </div>
         </div>
       )}

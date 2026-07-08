@@ -52,6 +52,7 @@ import {
   firstKickoffOfDay,
   funToday,
   hasMatchesOnDay,
+  restDaysUntil,
   heldExpired,
   matchDay,
   type MatchPointsMap,
@@ -1339,6 +1340,11 @@ export type FunState = {
     | null;
   /** Historial completo de jugadas, más nuevas primero (la UI agrupa por día). */
   feed: FunFeedItem[];
+  /**
+   * Días de descanso (sin partidos) del torneo hasta hoy: no tienen jugadas, así que
+   * la UI los intercala en el libro de pases con un cartel de "día de descanso".
+   */
+  restDays: string[];
 };
 
 // 15 personas × ~1 jugada/día × 39 días ≈ 600, más maldiciones y bloqueos:
@@ -1530,6 +1536,7 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
     lostHeld,
     myCardToday,
     feed,
+    restDays: restDaysUntil(today),
   };
 }
 
