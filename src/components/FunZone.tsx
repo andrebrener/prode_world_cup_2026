@@ -516,6 +516,11 @@ export default function FunZone({
               más de {HELD_PLAY_WINDOW_MIN} minutos en jugarla y la perdiste por lento. La próxima,
               más vivo.
             </p>
+          ) : state.noMatchesToday ? (
+            <p className="text-sm text-muted">
+              🗓️ Hoy no hay partidos, así que no hay carta. Volvé el próximo día con
+              partido (el día cambia a la medianoche de México 🇲🇽).
+            </p>
           ) : state.canClaim ? (
             <>
               {state.lateClaim ? (

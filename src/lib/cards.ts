@@ -428,6 +428,17 @@ export function firstKickoffOfDay(
 }
 
 /**
+ * ¿El día (yyyy-mm-dd, huso MX) tiene algún partido? En un día de descanso no hay
+ * carta: no se puede sacar (y el barrido tampoco maldice a nadie, ver funSweep).
+ */
+export function hasMatchesOnDay(
+  date: string,
+  schedule: ScheduledMatch[] = fullSchedule(),
+): boolean {
+  return schedule.some((s) => matchDay(s.kickoff) === date);
+}
+
+/**
  * Día (yyyy-mm-dd, huso MX) desde el que rige la regla anti-cagón. Antes de esta fecha
  * sacar tarde no penalizaba (ni existía la regla), así que NO reclasificamos las cartas
  * viejas: si lo hiciéramos, ~50 cartas de todo el torneo comerían un -5 retroactivo

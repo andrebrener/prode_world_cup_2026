@@ -51,6 +51,7 @@ import {
   claimedLate,
   firstKickoffOfDay,
   funToday,
+  hasMatchesOnDay,
   heldExpired,
   matchDay,
   type MatchPointsMap,
@@ -1311,6 +1312,8 @@ export type FunState = {
   /** Ya reclamó la carta de hoy en este prode. */
   claimedToday: boolean;
   canClaim: boolean;
+  /** Día de descanso: hoy no hay partidos, así que no hay carta para sacar. */
+  noMatchesToday: boolean;
   /** Carta sin resolver (pidió víctima/apodo/foto al salir): bloquea el sorteo. */
   pending: HeldCard | null;
   /**
@@ -1391,6 +1394,10 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
     heldToday && heldDef && heldGone ? { name: heldDef.name, emoji: heldDef.emoji } : null;
 
   const claimedToday = mine.some((c) => c.drawDate === today);
+
+  // Día de descanso (sin partidos): no hay carta. No se puede sacar (el barrido
+  // tampoco maldice esos días, ver funSweep). El día cambia a la medianoche de MX.
+  const noMatchesToday = !hasMatchesOnDay(today);
 
   // Reclamo tardío: el primer partido de hoy ya arrancó y todavía no sacaste carta.
   // La podés sacar igual, pero te va a costar `lateClaimPenalty` puntos (por cagón).
@@ -1515,7 +1522,8 @@ export async function getFunState(pool: Pool, viewerId: string): Promise<FunStat
   return {
     today,
     claimedToday,
-    canClaim: !claimedToday && !pending,
+    canClaim: !claimedToday && !pending && !noMatchesToday,
+    noMatchesToday,
     pending,
     lateClaim,
     lateClaimPenalty: flat.lateClaimPenalty,

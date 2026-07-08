@@ -171,8 +171,10 @@ export function renderDigestEmail(opts: {
   pool: Pool;
   recipientId: string;
   digest: PoolDigest;
+  /** Día de descanso (sin partidos): no hay carta, así que el mail no la empuja. */
+  noMatchesToday?: boolean;
 }): { subject: string; html: string } {
-  const { pool, recipientId, digest } = opts;
+  const { pool, recipientId, digest, noMatchesToday = false } = opts;
   const me = digest.rows.find((r) => r.id === recipientId);
   const myPos = digest.rows.findIndex((r) => r.id === recipientId) + 1;
   const poolUrl = `${APP_BASE_URL}/p/${pool.slug}`;
@@ -208,14 +210,21 @@ export function renderDigestEmail(opts: {
       Prode Mundial 2026 · ${esc(pool.name)} ✨
     </p>
     <h1 style="margin:8px 0 0;font-size:24px;">
-      🎴 Tu carta de hoy te espera${me ? `, ${esc(me.name)}` : ""}
+      ${
+        noMatchesToday
+          ? `🗓️ Hoy no hay partidos${me ? `, ${esc(me.name)}` : ""}`
+          : `🎴 Tu carta de hoy te espera${me ? `, ${esc(me.name)}` : ""}`
+      }
     </h1>
     <p style="margin:8px 0 16px;color:#555;">
-      Si no la reclamás antes de la medianoche de México 🇲🇽, se pierde. Puede ser gloria
-      o maldición ☠️ — pero la que no se reclama, seguro no es nada.
+      ${
+        noMatchesToday
+          ? "Día de descanso: sin partidos no hay carta. Volvé el próximo día con partido. Igual te dejamos cómo viene la tabla y qué pasó ayer 👇"
+          : "Si no la reclamás antes de la medianoche de México 🇲🇽, se pierde. Puede ser gloria o maldición ☠️ — pero la que no se reclama, seguro no es nada."
+      }
     </p>
     <a href="${poolUrl}" style="display:inline-block;background:linear-gradient(115deg,#ff3d8b,#8b3cff);color:#fff;font-weight:800;padding:12px 22px;border-radius:12px;text-decoration:none;">
-      ✨ Reclamar mi carta
+      ${noMatchesToday ? "Ver el prode →" : "✨ Reclamar mi carta"}
     </a>
 
     ${
@@ -254,7 +263,9 @@ export function renderDigestEmail(opts: {
   </div>`;
 
   return {
-    subject: `🎴 ${pool.name}: tu carta de hoy te espera (vas ${myPos > 0 ? `${myPos}°` : "—"})`,
+    subject: noMatchesToday
+      ? `📊 ${pool.name}: resumen del día (vas ${myPos > 0 ? `${myPos}°` : "—"})`
+      : `🎴 ${pool.name}: tu carta de hoy te espera (vas ${myPos > 0 ? `${myPos}°` : "—"})`,
     html,
   };
 }

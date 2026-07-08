@@ -67,6 +67,7 @@ import {
 import {
   claimedLate,
   funToday,
+  hasMatchesOnDay,
   heldExpired,
   matchDay,
   resolveDeck,
@@ -1546,6 +1547,12 @@ export async function claimDailyCardAction(slug: string): Promise<DrawResult> {
   const gate = await funGate(slug);
   if ("error" in gate) return { ok: false, error: gate.error };
   const { id, pool } = gate;
+
+  // Día de descanso (sin partidos): no hay carta. Igual que el barrido nocturno, que
+  // solo maldice en días con partido — sin partidos no hay actividad de cartas.
+  if (!hasMatchesOnDay(funToday())) {
+    return { ok: false, error: "Hoy no hay partidos: no hay carta. Volvé el próximo día de partido." };
+  }
 
   // Una carta pendiente de resolver bloquea el sorteo (jugada obligada). Solo la
   // del DÍA: una held de un día anterior está vencida (ya pasó su jornada), no

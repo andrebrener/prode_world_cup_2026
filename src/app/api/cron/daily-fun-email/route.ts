@@ -12,6 +12,7 @@ import { eq, isNotNull, and } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { pools, poolMembers, participants } from "@/lib/db/schema";
 import { buildPoolDigest, funYesterday, renderDigestEmail } from "@/lib/funDigest";
+import { funToday, hasMatchesOnDay } from "@/lib/cards";
 import { autoCurseUnclaimed, killUnplayedHeld } from "@/lib/funSweep";
 import { sendEmails, type Mail } from "@/lib/mailer";
 import { sendPushToParticipants } from "@/lib/push";
@@ -45,6 +46,9 @@ export async function GET(req: NextRequest) {
   // Día que recién cerró (huso MX): a las 02:00 MX que corre el cron, "ayer" ya
   // terminó. Es el día que barremos para auto-maldecir a los que no sacaron carta.
   const yesterday = funYesterday();
+  // Día de descanso (sin partidos hoy): no hay carta, así que el mail/push no la
+  // empujan — solo va el resumen (tabla + resultados de ayer + libro de pases).
+  const noMatchesToday = !hasMatchesOnDay(funToday());
   let cursed = 0;
   let killed = 0;
 
@@ -90,7 +94,7 @@ export async function GET(req: NextRequest) {
 
     for (const member of memberRows) {
       if (!member.email) continue;
-      const mail = renderDigestEmail({ pool, recipientId: member.id, digest });
+      const mail = renderDigestEmail({ pool, recipientId: member.id, digest, noMatchesToday });
 
       if (debug) {
         // Solo dev: devolver el primer mail renderizado para inspección.
@@ -110,7 +114,9 @@ export async function GET(req: NextRequest) {
   for (const job of pushJobs) {
     const r = await sendPushToParticipants(job.memberIds, {
       title: `📰 Tu resumen del día · ${job.pool.name}`,
-      body: "Cómo viene la tabla, qué se tiraron ayer y tu carta de hoy 👀",
+      body: noMatchesToday
+        ? "Cómo viene la tabla y qué se tiraron ayer. Hoy no hay partidos: sin carta 🗓️"
+        : "Cómo viene la tabla, qué se tiraron ayer y tu carta de hoy 👀",
       url: `/p/${job.pool.slug}`,
       tag: `digest-${job.pool.id}`,
     });
