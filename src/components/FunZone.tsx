@@ -138,6 +138,10 @@ const fmtDay = (iso: string, today: string): string => {
 const fmtTime = (d: Date): string =>
   d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
 
+// El libro de pases arranca mostrando hoy + ayer y crece de a tandas.
+const FEED_DAYS_INITIAL = 2;
+const FEED_DAYS_STEP = 7;
+
 // Cuenta regresiva m:ss para la ventana de jugar la carta.
 const fmtCountdown = (ms: number): string => {
   const s = Math.ceil(ms / 1000);
@@ -267,6 +271,10 @@ export default function FunZone({
     groups.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
     return groups;
   }, [state.feed, state.restDays]);
+
+  // Arranca en hoy + ayer; el resto se va desplegando de a tandas.
+  const [visibleDays, setVisibleDays] = useState(FEED_DAYS_INITIAL);
+  const hiddenDays = Math.max(0, feedByDay.length - visibleDays);
 
   function showReveal(card: CardDef, curse: boolean, then?: () => void) {
     setFlipped(false);
@@ -827,7 +835,7 @@ export default function FunZone({
             El libro de pases
           </h3>
           <div className="flex flex-col gap-2">
-            {feedByDay.map((g, gi) =>
+            {feedByDay.slice(0, visibleDays).map((g, gi) =>
               g.rest ? (
                 <div
                   key={g.day}
@@ -892,6 +900,17 @@ export default function FunZone({
                 </ul>
               </details>
               ),
+            )}
+            {hiddenDays > 0 && (
+              <button
+                onClick={() => setVisibleDays((n) => n + FEED_DAYS_STEP)}
+                className="rounded-xl border border-border/60 bg-background/20 px-3 py-2 text-xs font-bold uppercase tracking-wider text-muted transition hover:bg-background/40 hover:text-foreground"
+              >
+                Ver {Math.min(hiddenDays, FEED_DAYS_STEP)} días más
+                <span className="ml-1 font-normal normal-case tracking-normal">
+                  ({hiddenDays} sin mostrar)
+                </span>
+              </button>
             )}
           </div>
         </div>
