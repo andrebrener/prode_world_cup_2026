@@ -295,7 +295,16 @@ export default function FunZone({
   function claim() {
     setError(null);
     start(async () => {
-      const res = await claimDailyCardAction(slug);
+      let res;
+      try {
+        res = await claimDailyCardAction(slug);
+      } catch (e) {
+        // Sin esto, si el server action explota el useTransition queda pending=true
+        // para siempre y el botón se traba en "Abriendo…". Reseteamos y reintentamos.
+        console.error("[claim]", e);
+        setError("Se cortó al reclamarla. Refrescá y probá de nuevo.");
+        return;
+      }
       if (!res.ok || !res.card) {
         setError(res.error ?? "No se pudo reclamar.");
         return;
@@ -344,12 +353,22 @@ export default function FunZone({
     const { id, def } = playing;
     setError(null);
     start(async () => {
-      const res = await playCardAction(slug, id, def.target === "other" ? effectiveTarget : null, {
-        apodo: apodo || undefined,
-        mensaje: mensaje || undefined,
-        imagen: imagen || undefined,
-        matchId: matchId || undefined,
-      });
+      let res;
+      try {
+        res = await playCardAction(slug, id, def.target === "other" ? effectiveTarget : null, {
+          apodo: apodo || undefined,
+          mensaje: mensaje || undefined,
+          imagen: imagen || undefined,
+          matchId: matchId || undefined,
+        });
+      } catch (e) {
+        // Si el server action explota (deploy en curso, cold start, red cortada),
+        // sin esto el useTransition queda con pending=true para siempre y el botón
+        // se traba en "Jugando…". Reseteamos y dejamos reintentar.
+        console.error("[resolve]", e);
+        setError("Se cortó al jugarla. Fijate que no haya quedado tirada y probá de nuevo.");
+        return;
+      }
       if (!res.ok) {
         setError(res.error ?? "No se pudo jugar.");
         return;
