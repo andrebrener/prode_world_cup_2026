@@ -517,6 +517,7 @@ export async function sendResultNotifications(
           code: pools.code,
           isPublic: pools.isPublic,
           mode: pools.mode,
+          extrasEnabled: pools.extrasEnabled,
           startDate: pools.startDate,
           createdBy: pools.createdBy,
           participantId: poolMembers.participantId,
@@ -538,6 +539,7 @@ export async function sendResultNotifications(
               code: r.code,
               isPublic: r.isPublic,
               mode: r.mode as PoolMode,
+              extrasEnabled: r.extrasEnabled,
               startDate: r.startDate ?? null,
               createdBy: r.createdBy,
             },
@@ -1103,6 +1105,21 @@ export async function updatePoolStartDateAction(
   const start = parseStartDate(startDate);
   if (start === false) return { ok: false, error: "Fecha de inicio inválida." };
   await db.update(pools).set({ startDate: start }).where(eq(pools.id, gate.pool.id));
+  revalidatePath(`/p/${gate.pool.slug}`, "layout");
+  return { ok: true };
+}
+
+/**
+ * Prende o apaga las generales del prode (campeón, subcampeón, goleador, figura):
+ * cuando están apagadas no se cargan, no se muestran y no suman puntos (owner/admin).
+ */
+export async function updatePoolExtrasEnabledAction(
+  slug: string,
+  enabled: boolean,
+): Promise<{ ok: boolean; error?: string }> {
+  const gate = await manageGate(slug);
+  if ("error" in gate) return { ok: false, error: gate.error };
+  await db.update(pools).set({ extrasEnabled: !!enabled }).where(eq(pools.id, gate.pool.id));
   revalidatePath(`/p/${gate.pool.slug}`, "layout");
   return { ok: true };
 }

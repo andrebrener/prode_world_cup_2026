@@ -16,6 +16,7 @@ import {
   updateFunConfigAction,
   setMemberRolesAction,
   updatePoolStartDateAction,
+  updatePoolExtrasEnabledAction,
   type CardDefPatch,
 } from "@/lib/actions";
 import {
@@ -75,6 +76,7 @@ export default function PoolAdmin({
   poolName,
   isFun,
   startDate,
+  extrasEnabled,
   myRole,
   meId,
   data,
@@ -84,6 +86,7 @@ export default function PoolAdmin({
   poolName: string;
   isFun: boolean;
   startDate: string | null;
+  extrasEnabled: boolean;
   myRole: PoolRole;
   meId: string;
   data: PoolAdminData;
@@ -130,6 +133,8 @@ export default function PoolAdmin({
       )}
 
       <StartDate slug={slug} startDate={startDate} busy={busy} run={run} />
+
+      <ExtrasToggle slug={slug} enabled={extrasEnabled} busy={busy} run={run} />
 
       {isFun ? (
         <>
@@ -206,6 +211,54 @@ function StartDate({
           className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-ink transition hover:brightness-110 disabled:opacity-40"
         >
           Guardar fecha
+        </button>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Generales (campeón, goleador, etc.) prendidas/apagadas ----------
+
+function ExtrasToggle({
+  slug,
+  enabled,
+  busy,
+  run,
+}: {
+  slug: string;
+  enabled: boolean;
+  busy: boolean;
+  run: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => void;
+}) {
+  return (
+    <section className="rounded-2xl border border-border bg-surface p-5">
+      <h2 className="wordmark text-2xl">Generales ⭐</h2>
+      <p className="mt-1 text-sm text-muted">
+        El campeón, subcampeón, goleador y figura del torneo. Prendidas: se cargan al jugar, se
+        muestran y suman puntos. Apagadas: el prode es solo de partidos y esas apuestas no cuentan.
+      </p>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <span
+          className={`rounded-full px-3 py-1 text-xs font-bold ${
+            enabled
+              ? "border border-primary/40 bg-primary/10 text-primary"
+              : "border border-border bg-background text-muted"
+          }`}
+        >
+          {enabled ? "✓ Activadas" : "Desactivadas"}
+        </span>
+        <button
+          disabled={busy}
+          onClick={() =>
+            run(
+              () => updatePoolExtrasEnabledAction(slug, !enabled),
+              enabled ? "Generales desactivadas." : "Generales activadas.",
+            )
+          }
+          className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-ink transition hover:brightness-110 disabled:opacity-40"
+        >
+          {enabled ? "Desactivar generales" : "Activar generales"}
         </button>
       </div>
     </section>

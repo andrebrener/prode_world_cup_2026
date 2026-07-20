@@ -52,6 +52,9 @@ export const pools = sqliteTable("pools", {
   isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
   // "normal" | "fun" — se elige al crear y no cambia. Fun = cartas + rachas.
   mode: text("mode").notNull().default("normal"),
+  // Si el prode tiene las "generales" (campeón, subcampeón, goleador, figura):
+  // se cargan, se muestran y suman puntos. Apagalas para un prode solo-partidos.
+  extrasEnabled: integer("extras_enabled", { mode: "boolean" }).notNull().default(true),
   // Fecha (yyyy-mm-dd, huso del torneo) desde la cual los partidos suman puntos.
   // null = desde el principio del torneo. Para prodes que arrancan a mitad de
   // camino: así nadie arrastra resultados de antes (los que no se pueden ya

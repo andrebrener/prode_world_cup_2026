@@ -177,13 +177,19 @@ export default async function PoolTabla({
       )}
 
       {/* Leaderboard (filas clickeables → drawer con todos los pronósticos) */}
-      <Leaderboard rows={leaderboard} meId={participant.id} poolId={isFun ? pool.id : undefined} />
+      <Leaderboard
+        rows={leaderboard}
+        meId={participant.id}
+        poolId={isFun ? pool.id : undefined}
+        extrasEnabled={pool.extrasEnabled}
+      />
       {leaderboard.length > 0 && (
         <p className="-mt-5 text-xs text-muted">Tocá un jugador para ver todos sus pronósticos.</p>
       )}
 
-      {/* Resultado real del torneo */}
-      {(tourney.champion || tourney.topScorer || tourney.figure || tourney.runnerUp) && (
+      {/* Resultado real del torneo (solo si el prode tiene generales) */}
+      {pool.extrasEnabled &&
+        (tourney.champion || tourney.topScorer || tourney.figure || tourney.runnerUp) && (
         <section className="rounded-2xl border border-gold/40 bg-surface p-5 text-sm">
           <h2 className="mb-3 font-bold text-gold">⭐ Resultado del torneo</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

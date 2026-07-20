@@ -44,6 +44,7 @@ export default async function PoolAdminPage({
       poolName={pool.name}
       isFun={pool.mode === "fun"}
       startDate={pool.startDate}
+      extrasEnabled={pool.extrasEnabled}
       myRole={role}
       meId={pid!}
       data={data}

@@ -70,6 +70,8 @@ export type Pool = {
   code: string;
   isPublic: boolean;
   mode: PoolMode;
+  /** Si las generales (campeón, goleador, etc.) se cargan, se muestran y suman. */
+  extrasEnabled: boolean;
   /** yyyy-mm-dd (huso del torneo) desde el que suman los partidos. null = desde el principio. */
   startDate: string | null;
   createdBy: string | null;
@@ -83,6 +85,7 @@ function toPool(row: typeof pools.$inferSelect): Pool {
     code: row.code,
     isPublic: row.isPublic,
     mode: row.mode === "fun" ? "fun" : "normal",
+    extrasEnabled: row.extrasEnabled,
     startDate: row.startDate ?? null,
     createdBy: row.createdBy,
   };
@@ -732,9 +735,11 @@ export async function getLeaderboard(pool: Pool, viewerId?: string): Promise<Lea
       if (groupResultIds.has(matchId)) mp += p;
       else kp += p;
     }
+    // Generales apagadas en este prode: no suman (ni la Sai Bamba, que cobra sobre el campeón).
     const extras = extrasByPerson[person.id] ?? {};
-    const ep = extraPoints(extras, tourney);
-    const saibamba = saibambaIds.has(person.id) ? saiBambaBonus(extras, tourney) : 0;
+    const ep = pool.extrasEnabled ? extraPoints(extras, tourney) : 0;
+    const saibamba =
+      pool.extrasEnabled && saibambaIds.has(person.id) ? saiBambaBonus(extras, tourney) : 0;
 
     const funInfo = fun?.infoByMember[person.id];
     const flat = fun?.effects.flat[person.id] ?? 0;

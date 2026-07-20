@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
       code: poolRow.code,
       isPublic: poolRow.isPublic,
       mode: "fun",
+      extrasEnabled: poolRow.extrasEnabled,
       startDate: poolRow.startDate ?? null,
       createdBy: poolRow.createdBy,
     };

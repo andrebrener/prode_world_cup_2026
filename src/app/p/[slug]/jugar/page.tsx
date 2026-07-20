@@ -99,6 +99,7 @@ export default async function JugarPage({
             deadlineISO={deadlineISO}
             lockedMatchIds={startedMatchIds()}
             extrasLocked={predictionsLockedForName(participant.name, PREDICTIONS_DEADLINE)}
+            extrasEnabled={pool.extrasEnabled}
           />
         }
         llaves={

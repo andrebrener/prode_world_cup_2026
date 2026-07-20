@@ -1,0 +1,1 @@
+ALTER TABLE `pools` ADD `extras_enabled` integer DEFAULT true NOT NULL;

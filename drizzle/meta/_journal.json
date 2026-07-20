@@ -99,6 +99,13 @@
       "when": 1783034321388,
       "tag": "0013_mixed_katie_power",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1784563822907,
+      "tag": "0014_fat_norman_osborn",
+      "breakpoints": true
     }
   ]
 }

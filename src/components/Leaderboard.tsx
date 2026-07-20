@@ -66,10 +66,13 @@ export default function Leaderboard({
   rows,
   meId,
   poolId,
+  extrasEnabled = true,
 }: {
   rows: LeaderboardRow[];
   meId?: string;
   poolId?: string;
+  /** Este prode juega las generales: si no, se ocultan la columna Extras y su detalle. */
+  extrasEnabled?: boolean;
 }) {
   const fun = rows.some((r) => r.fun);
   const [openRow, setOpenRow] = useState<LeaderboardRow | null>(null);
@@ -108,7 +111,9 @@ export default function Leaderboard({
               <th className="px-2 py-3">Jugador</th>
               <th className="hidden px-2 py-3 text-right sm:table-cell">Grupos</th>
               <th className="hidden px-2 py-3 text-right sm:table-cell">Llaves</th>
-              <th className="hidden px-2 py-3 text-right sm:table-cell">Extras</th>
+              {extrasEnabled && (
+                <th className="hidden px-2 py-3 text-right sm:table-cell">Extras</th>
+              )}
               {fun && (
                 <>
                   <th className="px-2 py-3 text-center" title="Racha de partidos sumando">
@@ -211,8 +216,8 @@ export default function Leaderboard({
                       )}
                       {/* Desglose en móvil (las columnas se ocultan en pantallas chicas) */}
                       <span className="mt-0.5 block text-[11px] font-normal text-muted sm:hidden">
-                        G {row.matchPoints} · Ll {row.koPoints} · Ex{" "}
-                        {row.extraPoints}
+                        G {row.matchPoints} · Ll {row.koPoints}
+                        {extrasEnabled && <> · Ex {row.extraPoints}</>}
                         {row.fun && (
                           <>
                             {row.fun.cardSelfDelta ? ` · 🃏 ${fmtDelta(row.fun.cardSelfDelta)}` : ""}
@@ -227,7 +232,9 @@ export default function Leaderboard({
                 </td>
                 <td className="hidden px-2 py-3 text-right text-muted sm:table-cell">{row.matchPoints}</td>
                 <td className="hidden px-2 py-3 text-right text-muted sm:table-cell">{row.koPoints}</td>
-                <td className="hidden px-2 py-3 text-right text-muted sm:table-cell">{row.extraPoints}</td>
+                {extrasEnabled && (
+                  <td className="hidden px-2 py-3 text-right text-muted sm:table-cell">{row.extraPoints}</td>
+                )}
                 {fun && (
                   <>
                     <td className="px-2 py-3 text-center text-sm">
@@ -304,6 +311,7 @@ export default function Leaderboard({
           row={openRow}
           loading={pending || !detail}
           detail={detail}
+          extrasEnabled={extrasEnabled}
           onClose={() => setOpenRow(null)}
         />
       )}
@@ -315,11 +323,13 @@ function Drawer({
   row,
   loading,
   detail,
+  extrasEnabled,
   onClose,
 }: {
   row: LeaderboardRow;
   loading: boolean;
   detail: ParticipantDetail | null;
+  extrasEnabled: boolean;
   onClose: () => void;
 }) {
   const pages: { key: string; label: string }[] = [
@@ -354,7 +364,8 @@ function Drawer({
                 )}
               </h3>
               <p className="text-xs text-muted">
-                Grupos {row.matchPoints} · Llaves {row.koPoints} · Extras {row.extraPoints} ·{" "}
+                Grupos {row.matchPoints} · Llaves {row.koPoints}
+                {extrasEnabled && <> · Extras {row.extraPoints}</>} ·{" "}
                 <span className="font-bold text-primary">Total {row.total}</span>
               </p>
             </div>
@@ -372,7 +383,8 @@ function Drawer({
           <div className="flex flex-1 items-center justify-center text-muted">Cargando…</div>
         ) : (
           <div className="flex flex-1 flex-col overflow-hidden">
-            {/* Generales */}
+            {/* Generales (solo si el prode las juega) */}
+            {extrasEnabled && (
             <div className="border-b border-border px-5 py-4">
               <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-gold">
                 ⭐ Generales
@@ -384,6 +396,7 @@ function Drawer({
                 <Extra label="Figura" pick={detail.extras.figure || "—"} real={detail.realExtras.figure || ""} />
               </div>
             </div>
+            )}
 
             {/* Paginador grupo por grupo */}
             <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-2.5">

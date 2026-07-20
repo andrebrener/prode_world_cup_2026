@@ -37,6 +37,7 @@ export default function PredictionForm({
   deadlineISO,
   lockedMatchIds = [],
   extrasLocked = false,
+  extrasEnabled = true,
 }: {
   name: string;
   initialPredictions: Record<string, { homeGoals: number; awayGoals: number }>;
@@ -53,6 +54,8 @@ export default function PredictionForm({
   lockedMatchIds?: string[];
   /** Apuestas grandes congeladas: el Mundial ya arrancó (aunque el prode arranque después). */
   extrasLocked?: boolean;
+  /** Este prode juega las generales (campeón, goleador, etc.). Si no, se oculta el bloque. */
+  extrasEnabled?: boolean;
 }) {
   const lockedSet = useMemo(() => new Set(lockedMatchIds), [lockedMatchIds]);
   const initialGoals = useMemo<GoalState>(() => {
@@ -179,7 +182,9 @@ export default function PredictionForm({
         </div>
       )}
 
-      {/* Extras: congeladas al arrancar el Mundial, aunque el prode arranque después */}
+      {/* Extras: congeladas al arrancar el Mundial, aunque el prode arranque después.
+          Ocultas si este prode no juega las generales. */}
+      {extrasEnabled && (
       <fieldset disabled={readOnly || extrasLocked} className="contents">
         <section className="rounded-2xl border border-gold/40 bg-surface p-5">
           <h2 className="mb-1 flex items-center gap-2 font-bold text-gold">
@@ -232,6 +237,7 @@ export default function PredictionForm({
           </div>
         </section>
       </fieldset>
+      )}
 
       {/* Fase de grupos */}
       <h2 className="flex items-center gap-2 px-1 text-lg font-bold text-foreground">
